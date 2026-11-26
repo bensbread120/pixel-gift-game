@@ -44,6 +44,12 @@ def get(url, tries=4):
                 time.sleep(wait)
                 continue
             raise
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            if attempt + 1 < tries:   # a dropped connection: try again
+                print(f'  {url}: {e}, retrying in 5s')
+                time.sleep(5)
+                continue
+            raise
     raise RuntimeError(f'could not fetch {url}')
 
 

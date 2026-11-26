@@ -75,7 +75,10 @@ inline bool parseDir(const std::string& s, Dir& out)
 // ---------------------------------------------------------------------------
 struct GroundKind
 {
-	enum class Draw { None, Fixed, Random, Auto };
+	// Auto picks one of 16 tiles by which of the four neighbours join; Auto8
+	// one of 47 by all eight, so inner corners (a pond's bend, a path's turn)
+	// get their own tiles (see blobIndex below).
+	enum class Draw { None, Fixed, Random, Auto, Auto8 };
 	Draw draw = Draw::None;      // None: nothing drawn (unknown characters, empty space)
 	int first = 0, count = 1;    // its tiles in the atlas
 	int animFirst = -1;          // a second animation frame: the same tile from this group (-1 = still)
@@ -106,6 +109,7 @@ struct Content
 {
 	std::string atlasFile = "tiles.png";
 	int atlasCols = 16;
+	std::string weather;         // what falls outdoors ("snow"), from the theme; empty for none
 	GroundKind kinds[256];
 	std::vector<PropDef> props;
 
@@ -150,6 +154,10 @@ private:
 			{
 				groups[w[1]] = { SDL_atoi(w[2].c_str()), std::max(1, SDL_atoi(w[3].c_str())) };
 			}
+			else if (w[0] == "weather" && w.size() >= 2)
+			{
+				weather = w[1];
+			}
 			else if (w[0] == "kind" && w.size() >= 4 && w[1].size() == 1 && groups.count(w[2]))
 			{
 				GroundKind k;
@@ -159,6 +167,7 @@ private:
 				if (w[3] == "fixed") k.draw = GroundKind::Draw::Fixed;
 				else if (w[3] == "random") k.draw = GroundKind::Draw::Random;
 				else if (w[3] == "auto") k.draw = GroundKind::Draw::Auto;
+				else if (w[3] == "auto8") k.draw = GroundKind::Draw::Auto8;
 				else { bad("ground.txt", i, lines[i]); continue; }
 				for (size_t j = 4; j < w.size(); j++)
 				{
@@ -401,6 +410,43 @@ private:
 		return (is(c, r - 1) ? 1 : 0) | (is(c + 1, r) ? 2 : 0) | (is(c, r + 1) ? 4 : 0) | (is(c - 1, r) ? 8 : 0);
 	}
 
+	// All eight neighbours: N 1, E 2, S 4, W 8, NE 16, SE 32, SW 64, NW 128.
+	int mask8(int c, int r, const std::string& same) const
+	{
+		auto is = [&](int cc, int rr) {
+			if (!inside(cc, rr)) return true;
+			return same.find(ground[rr][cc]) != std::string::npos;
+		};
+		return mask(c, r, same) | (is(c + 1, r - 1) ? 16 : 0) | (is(c + 1, r + 1) ? 32 : 0) |
+		       (is(c - 1, r + 1) ? 64 : 0) | (is(c - 1, r - 1) ? 128 : 0);
+	}
+
+	// Blob autotiles: a diagonal neighbour only matters when both of its sides
+	// join too (otherwise that corner is an outer corner anyway), which leaves
+	// 47 different masks. Their tiles are kept in the order of the masks, as
+	// tools/tiles.py makes them.
+	static int blobMask(int m)
+	{
+		if ((m & 3) != 3) m &= ~16;     // NE needs N and E
+		if ((m & 6) != 6) m &= ~32;     // SE needs S and E
+		if ((m & 12) != 12) m &= ~64;   // SW needs S and W
+		if ((m & 9) != 9) m &= ~128;    // NW needs N and W
+		return m;
+	}
+
+	static int blobIndex(int m)
+	{
+		static int index[256];
+		static bool built = false;
+		if (!built)
+		{
+			for (int i = 0, n = 0; i < 256; i++)
+				if (blobMask(i) == i) index[i] = n++;
+			built = true;
+		}
+		return index[blobMask(m)];
+	}
+
 	void buildTiles()
 	{
 		tileA.assign(rows * cols, -1);
@@ -418,6 +464,7 @@ private:
 					case GroundKind::Draw::Fixed: t = k.first; break;
 					case GroundKind::Draw::Random: t = k.first + static_cast<int>(hash(c, r) % static_cast<unsigned>(k.count)); break;
 					case GroundKind::Draw::Auto: t = k.first + mask(c, r, k.joins); break;
+					case GroundKind::Draw::Auto8: t = k.first + std::min(blobIndex(mask8(c, r, k.joins)), k.count - 1); break;
 					default: break;
 				}
 				tileA[i] = t;

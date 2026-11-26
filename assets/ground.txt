@@ -2,38 +2,39 @@
 # Written by tools/make_art.py from GROUND in tools/tiles.py: edit that instead.
 #   atlas <image> <tiles per row>
 #   group <name> <first tile> <count>
-#   kind <char> <group> <fixed|random|auto> [solid] [road] [wall] [window] [joins <chars>] [anim <group>]
+#   kind <char> <group> <fixed|random|auto|auto8> [solid] [road] [wall] [window] [joins <chars>] [anim <group>]
+#   weather <snow>          what falls outdoors (from the theme)
 atlas tiles.png 16
 group GRASS 0 4
 group FLOWERS 4 3
-group LONG_GRASS 7 16
-group WILDFLOWERS 23 16
-group PATH 39 16
-group WATER 55 16
-group WATER2 71 16
-group BRIDGE_H 87 16
-group BRIDGE_V 103 16
-group FENCE 119 16
-group HEDGE 135 16
-group ROCK 151 1
-group FLOWERBED 152 3
-group FLOOR 155 3
-group WALL 158 1
-group WALL_WINDOW 159 1
-group STAIRS_DOWN 160 1
-group STAIRS_UP 161 1
-group DOORMAT 162 16
+group LONG_GRASS 7 47
+group WILDFLOWERS 54 47
+group PATH 101 47
+group WATER 148 47
+group WATER2 195 47
+group BRIDGE_H 242 16
+group BRIDGE_V 258 16
+group FENCE 274 16
+group HEDGE 290 47
+group ROCK 337 1
+group FLOWERBED 338 3
+group FLOOR 341 3
+group WALL 344 1
+group WALL_WINDOW 345 1
+group STAIRS_DOWN 346 1
+group STAIRS_UP 347 1
+group DOORMAT 348 16
 kind , GRASS random
 kind T GRASS random solid
 kind ; FLOWERS random
-kind l LONG_GRASS auto joins lw
-kind w WILDFLOWERS auto joins lw
-kind = PATH auto road joins =HI
-kind ~ WATER auto solid joins ~HI anim WATER2
+kind l LONG_GRASS auto8 joins lw
+kind w WILDFLOWERS auto8 joins lw
+kind = PATH auto8 road joins =HI
+kind ~ WATER auto8 solid joins ~HI anim WATER2
 kind H BRIDGE_H auto road joins H
 kind I BRIDGE_V auto road joins I
 kind f FENCE auto solid
-kind h HEDGE auto solid
+kind h HEDGE auto8 solid
 kind o ROCK fixed solid
 kind * FLOWERBED random solid
 kind # WALL fixed solid wall

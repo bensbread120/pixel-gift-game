@@ -46,7 +46,9 @@ TOOLS = os.path.join(ROOT, 'tools')
 ORDERS = os.path.join(ROOT, 'orders')
 SITE = os.path.join(ROOT, 'site')
 TEMPLATE_ASSETS = os.path.join(ROOT, 'assets')
-STORY_TEMPLATE = os.path.join(ROOT, 'content', 'stories', 'picnic.txt')
+STORIES = os.path.join(ROOT, 'content', 'stories')
+# Each theme's story, unless the order names one ("story": "picnic").
+THEME_STORY = {'summer': 'picnic', 'winter': 'winter'}
 GAME_PAGE = os.path.join(ROOT, 'build-web', 'sdl3-demo', 'index.html')
 ORDER_FORM = os.path.join(ROOT, 'web', 'order', 'index.html')
 LANDING = os.path.join(ROOT, 'web', 'site-index.html')
@@ -230,7 +232,23 @@ def validate(order):
         gift_looks(order)
     except ValueError as e:
         errors.append(str(e))
+    sys.path.insert(0, TOOLS)
+    import tiles
+    theme = order.get('theme', 'summer')
+    if theme not in tiles.THEMES:
+        errors.append(f'unknown theme {theme!r} (there are {", ".join(tiles.THEMES)})')
+    elif not os.path.exists(story_path(order)):
+        errors.append(f'no story {story_name(order)!r}: expected {os.path.relpath(story_path(order), ROOT)}')
     return t, warnings, errors
+
+
+def story_name(order):
+    """The story template the gift uses: its own, or its theme's."""
+    return order.get('story') or THEME_STORY.get(order.get('theme', 'summer'), 'picnic')
+
+
+def story_path(order):
+    return os.path.join(STORIES, story_name(order) + '.txt')
 
 
 def gift_looks(order):
@@ -267,12 +285,12 @@ def write_gift_txt(text, path):
 
 
 def write_story_txt(order, text, path):
-    """The story template with this gift's names and pronouns filled in."""
+    """The gift's story template with its names and pronouns filled in."""
     sys.path.insert(0, TOOLS)
     import story
     names = {role: text[role] for role in story.ROLES}
     pronouns = {role: order.get(role, {}).get('pronouns') for role in story.ROLES}
-    with open(STORY_TEMPLATE, encoding='ascii') as f:
+    with open(story_path(order), encoding='ascii') as f:
         filled = story.expand(f.read(), names, pronouns)
     with open(path, 'w', encoding='ascii', newline='\n') as f:
         f.write(filled)
@@ -317,9 +335,22 @@ def encrypt(payload, password):
     return {'salt': b64(salt), 'iv': b64(iv), 'iter': PBKDF2_ITERATIONS, 'data': b64(data)}
 
 
+def stale_sources():
+    """Game sources changed since the web build was made: a gift built now
+    would carry the old game, which may not read the new assets."""
+    built = os.path.getmtime(GAME_PAGE)
+    sources = [os.path.join(ROOT, 'web', 'shell.html')]
+    for dirpath, _, names in os.walk(os.path.join(ROOT, 'sdl3-demo')):
+        sources += [os.path.join(dirpath, n) for n in names if n.endswith(('.cpp', '.h'))]
+    return [os.path.relpath(p, ROOT) for p in sources if os.path.getmtime(p) > built]
+
+
 def game_page(title, gift):
     if not os.path.exists(GAME_PAGE):
         sys.exit(f'{GAME_PAGE} is missing: build the web version first (see README, "Web build").')
+    stale = stale_sources()
+    if stale:
+        sys.exit(f'the web build is older than {", ".join(stale[:3])}: rebuild it first (README, "Web build")')
     with open(GAME_PAGE, encoding='utf-8') as f:
         page = f.read()
     # the shell's <script id="gift-data"> holds this token (Emscripten

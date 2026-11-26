@@ -612,6 +612,34 @@ void drawShadow(SDL_Renderer* r, float cx, float cy, float rx, float ry)
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
 
+// Snow falling outdoors, when the theme asks for it (ground.txt: weather snow).
+// Each flake has its own speed and sway and keeps its place in the world, so
+// walking moves past the snowfall instead of dragging it along; the pattern
+// wraps round the screen, so a few dozen flakes fill any map.
+void drawSnow(const Game& g, SDL_Renderer* r, glm::vec2 origin)
+{
+	const int FLAKES = 70;
+	SDL_FRect small[FLAKES], big[FLAKES];
+	int ns = 0, nb = 0;
+	for (int i = 0; i < FLAKES; i++)
+	{
+		unsigned h = static_cast<unsigned>(i + 1) * 2654435761u;
+		float speed = 14.0f + static_cast<float>(h % 17);             // pixels a second
+		float x0 = static_cast<float>((h >> 8) % LOGICAL_W);
+		float y0 = static_cast<float>((h >> 16) % LOGICAL_H);
+		float sway = std::sin(g.time * (0.6f + (h % 7) * 0.1f) + i) * 6.0f;
+		float x = std::fmod(x0 + sway - origin.x + LOGICAL_W * 1000.0f, static_cast<float>(LOGICAL_W));
+		float y = std::fmod(y0 + g.time * speed - origin.y + LOGICAL_H * 1000.0f, static_cast<float>(LOGICAL_H));
+		if ((h >> 5) % 4 == 0) big[nb++] = { std::floor(x), std::floor(y), 2, 2 };
+		else small[ns++] = { std::floor(x), std::floor(y), 1, 1 };
+	}
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(r, 255, 255, 255, 225);
+	SDL_RenderFillRects(r, small, ns);
+	SDL_RenderFillRects(r, big, nb);
+	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+}
+
 // Indoors: give the room some depth. The walls along the top and left cast
 // a shadow onto the floor, sunlight falls through each window onto the
 // boards below it, and a dark frame stands in for the walls around the room.
@@ -726,6 +754,8 @@ void render(Game& g)
 	for (const Prop& p : g.map.props)
 	{
 		if (p.def->shadow <= 0) continue;
+		// no shadow without its prop (a tree just off the top of the screen)
+		if (!onScreen(p.imagePos(), { p.sprite->fw, p.sprite->fh })) continue;
 		float w = p.def->fw * TILE * p.def->shadow;
 		glm::vec2 base{ p.cell.x * TILE + p.def->fw * TILE * 0.5f, static_cast<float>((p.cell.y + p.def->fh) * TILE) };
 		float ry = std::clamp(w * 0.18f, 6.0f, 18.0f);
@@ -782,6 +812,7 @@ void render(Game& g)
 				bird.draw(r, x - origin.x, y - origin.y, static_cast<int>(g.time * 5 + i));
 		}
 	}
+	if (g.map.outdoors && g.content.weather == "snow") drawSnow(g, r, origin);
 
 	if (g.debug)
 	{

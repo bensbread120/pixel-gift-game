@@ -34,6 +34,7 @@ import people
 import pets
 import props
 import tiles
+import make_maps
 import looks as looks_mod
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -143,21 +144,27 @@ def pixelate_photos(assets, photos_dir, crops):
     return made
 
 
-def write_manifests(assets, entries, sprite_frames):
+def write_manifests(assets, entries, sprite_frames, theme='summer'):
     """assets/ground.txt and assets/sprites.txt: what the game needs to know
     about tiles.png and the sprite strips."""
-    groups = {name for name, _, _ in entries}
-    for ch, group, _, _ in tiles.GROUND:
+    groups = {name: count for name, _, count in entries}
+    for ch, group, draw, _ in tiles.GROUND:
         if group not in groups:
             sys.exit(f'GROUND in tiles.py: {ch!r} uses tile group {group!r}, which tile_groups() does not draw')
+        need = {'auto': 16, 'auto8': len(tiles.BLOB_MASKS)}.get(draw)
+        if need and groups[group] != need:
+            sys.exit(f'GROUND in tiles.py: {ch!r} is {draw}, which needs {need} tiles, but {group} has {groups[group]}')
     lines = [
         '# Ground: how each map character is drawn from the tile atlas, and how it behaves.',
         '# Written by tools/make_art.py from GROUND in tools/tiles.py: edit that instead.',
         '#   atlas <image> <tiles per row>',
         '#   group <name> <first tile> <count>',
-        '#   kind <char> <group> <fixed|random|auto> [solid] [road] [wall] [window] [joins <chars>] [anim <group>]',
+        '#   kind <char> <group> <fixed|random|auto|auto8> [solid] [road] [wall] [window] [joins <chars>] [anim <group>]',
+        '#   weather <snow>          what falls outdoors (from the theme)',
         f'atlas tiles.png {ATLAS_COLS}',
     ]
+    if tiles.THEMES[theme].get('weather'):
+        lines.append(f'weather {tiles.THEMES[theme]["weather"]}')
     lines += [f'group {name} {start} {count}' for name, start, count in entries]
     lines += [f'kind {ch} {group} {draw} {flags}'.rstrip() for ch, group, draw, flags in tiles.GROUND]
     with open(os.path.join(assets, 'ground.txt'), 'w', newline='\n') as f:
@@ -213,7 +220,8 @@ def generate(assets=ASSETS, photos_dir=PHOTOS, crops=None, looks=None, theme='su
         else:
             img.save(out)
         frames.append((name, n))
-    write_manifests(assets, entries, frames)
+    write_manifests(assets, entries, frames, theme)
+    make_maps.generate(assets, theme)   # the maps, with the theme's extra props
     memories = pixelate_photos(assets, photos_dir, CROPS if crops is None else crops)
     print(f'atlas: {sum(e[2] for e in entries)} tiles, sprites: {len(frames)}, memories: {memories}')
     if by_hand:

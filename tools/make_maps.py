@@ -11,13 +11,16 @@ consistent. Each map file lists its flags, the ground, every prop by name
 (a tree on each forest cell) and the named markers; the game reads them at
 startup, so a new map or prop never needs the game rebuilt. The format is
 described in sdl3-demo/world.h.
+
+Every theme shares these maps; a theme can add a few props of its own
+(DECOR, such as the snowy village's snowman). This script writes the
+template's maps (summer); make_art.generate() writes each gift's for its theme.
 """
 import os
 import random
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, 'assets')
-OUT = os.path.join(ASSETS, 'maps')
 
 # ---------------------------------------------------------------------------
 # Props: what maps can place. Written to assets/props.txt for the game.
@@ -50,6 +53,7 @@ PROPS = [
     ('tree0', 'tree0', 1, 1, 'solid shadow 1.1 scenery'),
     ('tree1', 'tree1', 1, 1, 'solid shadow 1.1 scenery'),
     ('tree2', 'tree2', 1, 1, 'solid shadow 1.1 scenery'),
+    ('snowman', 'snowman', 1, 1, 'solid shadow 0.8'),
 ]
 
 # The characters the object grids below use. A prop's character sits on the
@@ -70,6 +74,13 @@ MARKER_CHARS = {
 # Props placed by position rather than in the object grids (a rug lies under
 # whatever stands on it): map -> [(prop, column, row of its top-left cell)].
 RUGS = {'bedroom': [('rug', 2, 2)], 'living': [('rug', 2, 2)]}
+
+# Extra props a theme adds, by position: theme -> map -> [(prop, column, row)].
+# Keep them off the route and the stops (they're solid). Their sprites come
+# from the same theme (props.THEMES).
+DECOR = {
+    'winter': {'village': [('snowman', 9, 5)]},   # by the hero's front door
+}
 
 # Each map's flags (see sdl3-demo/world.h).
 FLAGS = {
@@ -261,7 +272,7 @@ def tree_kind(c, r):
     return 'tree1' if h % 5 == 0 else 'tree2' if mixed % 7 == 0 else 'tree0'
 
 
-def write(name, layers):
+def write(name, layers, assets=ASSETS, theme='summer'):
     ground, objects = layers
     assert len(ground) == len(objects), name
     for a, b in zip(ground, objects):
@@ -269,6 +280,10 @@ def write(name, layers):
     # props in reading order, a forest cell's tree first: characters standing
     # on the same row are drawn in this order
     props, markers = list(RUGS.get(name, [])), []
+    for prop, c, r in DECOR.get(theme, {}).get(name, []):
+        if ground[r][c] not in ',;' or objects[r][c] != '.':
+            raise SystemExit(f'DECOR {theme}/{name}: {prop} at {c},{r} is not on open ground')
+        props.append((prop, c, r))
     for r, (grow, orow) in enumerate(zip(ground, objects)):
         for c, (g, o) in enumerate(zip(grow, orow)):
             if g == 'T':
@@ -284,12 +299,13 @@ def write(name, layers):
     lines += ['ground'] + ground
     lines += ['props'] + [f'{p} {c} {r}' for p, c, r in props]
     lines += ['markers'] + [f'{m} {c} {r}' for m, c, r in markers]
-    os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, name + '.txt'), 'w', newline='\n') as f:
+    out = os.path.join(assets, 'maps')
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, name + '.txt'), 'w', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
 
 
-def write_props():
+def write_props(assets=ASSETS):
     lines = [
         '# Props: what maps can place. Written by tools/make_maps.py from PROPS: edit that instead.',
         '#   prop <name> <sprite> <width> <height> [flags]',
@@ -297,13 +313,19 @@ def write_props():
         '#          asleep <sprite>, overlay <sprite> <dx> <dy> <s per frame>',
     ]
     lines += [f'prop {name} {sprite} {w} {h} {flags}'.rstrip() for name, sprite, w, h, flags in PROPS]
-    with open(os.path.join(ASSETS, 'props.txt'), 'w', newline='\n') as f:
+    with open(os.path.join(assets, 'props.txt'), 'w', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
 
 
+def generate(assets=ASSETS, theme='summer'):
+    """props.txt and every map, with the theme's extra props (DECOR).
+    make_art.generate() calls this, so each gift gets its theme's maps."""
+    write_props(assets)
+    write('bedroom', BEDROOM, assets, theme)
+    write('living', LIVING, assets, theme)
+    write('village', village(), assets, theme)
+
+
 if __name__ == '__main__':
-    write_props()
-    write('bedroom', BEDROOM)
-    write('living', LIVING)
-    write('village', village())
+    generate()
     print('props and maps written to', ASSETS)

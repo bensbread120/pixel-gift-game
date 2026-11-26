@@ -12,6 +12,7 @@ bed_sleeping is the bed with the hero's head on the pillow (from people.py).
 """
 import functools
 import os
+import random
 from PIL import Image
 
 import recolour as rc
@@ -21,7 +22,9 @@ OBJECTS = os.path.join(ROOT, 'art-src', 'pixellab', 'objects')
 CLEAR = (0, 0, 0, 0)
 OUTLINE = (0, 0, 0, 255)
 
-# sprite name -> PixelLab object, by theme
+# sprite name -> PixelLab object, by theme. The winter objects are the summer
+# ones redrawn in snow by PixelLab's image edit (same outline and footprint),
+# so they fit the same maps.
 THEMES = {
     'summer': {
         'tree0': 'tree_round', 'tree1': 'tree_pine', 'tree2': 'tree_autumn', 'bigtree': 'bigtree',
@@ -29,8 +32,24 @@ THEMES = {
         'fountain': 'fountain', 'dragon': 'dragon', 'stall': 'stall', 'basket': 'basket',
         'signpost': 'signpost', 'lamppost': 'lamppost', 'duck': 'duck', 'possum': 'possum',
     },
+    'winter': {
+        'tree0': 'tree_round_snow', 'tree1': 'tree_pine_snow', 'tree2': 'tree_bare_snow', 'bigtree': 'xmas_tree',
+        'cottage_red': 'cottage_red_snow', 'cottage_blue': 'cottage_blue_snow', 'cottage_green': 'cottage_green_snow',
+        'fountain': 'fountain_frozen', 'dragon': 'dragon_snow', 'stall': 'stall_xmas', 'basket': 'basket',
+        'signpost': 'signpost_snow', 'lamppost': 'lamppost_snow', 'duck': 'duck', 'possum': 'possum_snow',
+        'plant': 'poinsettia', 'snowman': 'snowman',
+    },
 }
+# The summer oak in snow (bigtree_snow) is kept for a plain-winter theme
+# without Christmas: the winter village has a Christmas tree in its place.
 INDOORS = {'bed': 'bed', 'bookshelf': 'bookshelf', 'plant': 'plant', 'sofa': 'sofa', 'table': 'table', 'rug': 'rug'}
+
+# What the code draws differently by theme: the fountain ripples, or twinkles
+# when it's frozen; the blanket at the end is gingham or tartan; and which
+# props stood on a patch of summer grass that should now be snow.
+FROZEN = {'winter'}
+BLANKET = {'summer': 'gingham', 'winter': 'tartan'}
+SNOW_UNDER = {'winter': ['signpost', 'fountain']}
 
 # The sleeping dragon's eyes (boxes in its PixelLab image), drawn shut.
 DRAGON_EYES = [(53, 54, 62, 64), (32, 60, 41, 68)]
@@ -80,6 +99,32 @@ def shimmer(img):
     for x, y in lights:
         if x + 2 < W and (watery(p[x + 2, y]) or light(p[x + 2, y])):
             q[x + 2, y] = p[x, y]
+    return out
+
+
+def twinkle(img, seed, count=3):
+    """Glints on ice and snow: a few tiny four-point sparkles, different on
+    each frame, so they come and go."""
+    out = img.copy()
+    p = out.load()
+    W, H = img.size
+    def icy(c):
+        h, s, v = rc.hsv(c)
+        return c[3] and 180 <= h <= 225 and 0.08 <= s <= 0.5 and v > 0.7
+    spots = [(x, y) for y in range(1, H - 1) for x in range(1, W - 1)
+             if all(icy(p[x + dx, y + dy]) for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))]
+    rnd = random.Random(seed)
+    rnd.shuffle(spots)
+    chosen = []
+    for x, y in spots:
+        if all(abs(x - a) + abs(y - b) > 12 for a, b in chosen):
+            chosen.append((x, y))
+            if len(chosen) == count:
+                break
+    for x, y in chosen:
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            p[x + dx, y + dy] = rc.mix(p[x + dx, y + dy], (255, 255, 255, 255), 0.6)
+        p[x, y] = (255, 255, 255, 255)
     return out
 
 
@@ -262,6 +307,34 @@ def picnic_mat():
     return img
 
 
+def tartan_mat():
+    """A red tartan wool blanket with a fringe, for a picnic in the snow. Each
+    pixel takes its column's stripe or its row's, in a diagonal twill, so the
+    green bands blend where they cross the red like a real weave."""
+    W = H = 64
+    img = Image.new('RGBA', (W, H), CLEAR)
+    stripes = 'GGGGRRRRRYRRRRRR'
+    col = {'G': (36, 86, 60), 'R': (196, 48, 56), 'Y': (244, 214, 140)}
+    cream = (246, 232, 204)
+    for y in range(2, H - 2):
+        for x in range(2, W - 2):
+            warp, weft = stripes[(x - 2) % 16], stripes[(y - 2) % 16]
+            c = col[warp] if (x + y) % 4 < 2 else col[weft]
+            if x > W - 6 or y > H - 6:   # a little shading towards the bottom right
+                c = rc.mix(c + (255,), (40, 20, 40, 255), 0.14)[:3]
+            img.putpixel((x, y), c + (255,))
+    for x in range(3, W - 3, 2):   # fringe
+        img.putpixel((x, 1), cream + (255,))
+        img.putpixel((x, H - 2), cream + (255,))
+    return img
+
+
+def grassy(c, x, y):
+    """Green grass under a summer prop."""
+    h, s, v = rc.hsv(c)
+    return 55 <= h <= 110 and s > 0.3
+
+
 def bed_sleeping(bed, head, pillow_y=8, blanket_y=None):
     """The bed with a head on the pillow and the blanket pulled up over the rest."""
     b = bed.copy()
@@ -283,11 +356,15 @@ def sprites(theme='summer', sleeper_head=None):
     names = THEMES[theme]
     out = {}
     for name, src in names.items():
-        if name in ('fountain', 'dragon', 'duck', 'possum'):
+        if name in ('fountain', 'dragon', 'duck', 'possum') or name in INDOORS:
             continue
-        out[name] = (crop(obj(src)), 1)
-    f = crop(obj(names['fountain']))
-    out['fountain'] = (strip([f, shimmer(f)]), 2)
+        img = obj(src)
+        if name in SNOW_UNDER.get(theme, []):
+            img = rc.to_snow(img, grassy)
+        out[name] = (crop(img), 1)
+    f = obj(names['fountain'])
+    f = crop(rc.to_snow(f, grassy) if 'fountain' in SNOW_UNDER.get(theme, []) else f)
+    out['fountain'] = (strip([twinkle(f, 1), twinkle(f, 2)] if theme in FROZEN else [f, shimmer(f)]), 2)
     d = close_eyes(obj(names['dragon']), DRAGON_EYES)
     d2 = breathe(d, DRAGON_BREATH_ROW)
     box = d.getbbox()
@@ -300,9 +377,9 @@ def sprites(theme='summer', sleeper_head=None):
     pos = crop(obj(names['possum']))
     out['possum'] = (strip([peek(pos), pos]), 2)
     for name, src in INDOORS.items():
-        out[name] = (crop(obj(src)), 1)
+        out[name] = (crop(obj(names.get(name, src))), 1)
     out['bed_sleeping'] = (bed_sleeping(out['bed'][0], sleeper_head) if sleeper_head is not None else out['bed'][0], 1)
-    out['picnic_mat'] = (picnic_mat(), 1)
+    out['picnic_mat'] = (tartan_mat() if BLANKET.get(theme) == 'tartan' else picnic_mat(), 1)
     out['bubble'] = (bubble(), 1)
     out['zzz'] = (strip([zzz(0), zzz(1)]), 2)
     out['heart'] = (heart(), 1)

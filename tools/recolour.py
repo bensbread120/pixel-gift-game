@@ -115,6 +115,24 @@ def most_common(counts):
     return max(counts.items(), key=lambda kv: kv[1])[0]
 
 
+# Snow's own shades (shadow, mid, lit), from the winter tilesets' snow.
+SNOW = [(190, 210, 238), (213, 228, 247), (236, 244, 254)]
+
+
+def to_snow(img, select):
+    """Turn the pixels `select(colour, x, y)` picks into snow, keeping their
+    light and dark: a summer grass patch or dirt shadow under a winter prop."""
+    out = img.copy()
+    p = out.load()
+    for y in range(img.height):
+        for x in range(img.width):
+            c = p[x, y]
+            if c[3] and select(c, x, y):
+                v = hsv(c)[2]
+                p[x, y] = SNOW[0 if v < 0.47 else 1 if v < 0.62 else 2] + (c[3],)
+    return out
+
+
 def recolour(img, classes, fns):
     """Apply fns[class] to every pixel whose class has one. `classes` maps
     (x, y) -> class name; pixels of other classes keep their colour."""
