@@ -1,0 +1,121 @@
+{
+  "_about": "PixelLab art the game is built from (tools/fetch_pixellab.py downloads it here). People are one character group: the bald base body (Idle) plus a state per outfit, hairstyle and extra. Outfits are drawn green on top and blue below, hair medium brown, so their colours can be told apart and recoloured.",
+  "characters": {
+    "people": {
+      "id": "a4f3fd2c-e085-469f-8be1-63c7ccbc5c54",
+      "states": {
+        "Idle": {},
+        "outfit_jumper_jeans": {
+          "animations": [
+            "walk",
+            "sit"
+          ]
+        },
+        "outfit_dress": {
+          "animations": [
+            "walk",
+            "sit"
+          ]
+        },
+        "outfit_hoodie": {
+          "animations": [
+            "walk",
+            "sit"
+          ]
+        },
+        "outfit_shirt": {
+          "animations": [
+            "walk",
+            "sit"
+          ]
+        },
+        "outfit_coat": {
+          "animations": [
+            "walk",
+            "sit"
+          ]
+        },
+        "outfit_xmas_jumper": {
+          "animations": [
+            "walk",
+            "sit"
+          ]
+        },
+        "hair_short_neat": {},
+        "hair_long_wavy": {},
+        "hair_long_straight": {},
+        "hair_bob": {},
+        "hair_ponytail": {},
+        "hair_bun": {},
+        "hair_pixie": {},
+        "hair_messy": {},
+        "hair_buzz": {},
+        "hair_curly_short": {},
+        "hair_afro": {},
+        "hair_braids": {},
+        "extra_glasses": {},
+        "extra_beard": {},
+        "extra_beanie": {},
+        "extra_santa_hat": {}
+      }
+    },
+    "dog": {
+      "id": "b46587c5-4b47-4af4-b286-095083258beb",
+      "states": {
+        "Idle": {
+          "animations": [
+            "walk",
+            "sit",
+            "sleep"
+          ]
+        }
+      }
+    },
+    "cat": {
+      "id": "bb6c0575-a17a-45e9-9512-f4fb4fe95e8c",
+      "states": {
+        "Idle": {
+          "animations": [
+            "walk",
+            "sit",
+            "sleep"
+          ]
+        }
+      }
+    }
+  },
+  "tilesets": {
+    "grass_path": "aee750d1-8389-47b3-8353-5392969cf244",
+    "grass_water": "81580a23-6c56-4f4a-94b7-de50ac89778d",
+    "grass_meadow": "da44c0ae-bad4-4f4f-b926-091d50bdcf84",
+    "grass_hedge": "2ad20c9c-e306-4cc5-bba7-563d6bbfaaff"
+  },
+  "objects": {
+    "tree_round": "https://api.pixellab.ai/mcp/map-objects/0f79c835-7902-45c2-936e-f0af6e755c04/download",
+    "tree_pine": "https://api.pixellab.ai/mcp/map-objects/13424260-7e52-4342-be88-6c3735fddd82/download",
+    "tree_autumn": "https://api.pixellab.ai/mcp/map-objects/921c2be3-08ee-4e19-8610-371dfc089b7d/download",
+    "bigtree": "https://api.pixellab.ai/mcp/map-objects/e61743a4-745d-41f8-b680-73c8725a46da/download",
+    "cottage_red": "https://api.pixellab.ai/mcp/map-objects/d03b4e3a-e00d-4775-8f7c-1aa8024b6207/download",
+    "cottage_blue": "https://api.pixellab.ai/mcp/map-objects/0450eb43-807f-423e-af32-b5fe87eea429/download",
+    "cottage_green": "https://api.pixellab.ai/mcp/map-objects/6971ea6f-d77b-40ea-b9d9-0daf2a7759e5/download",
+    "fountain": "https://api.pixellab.ai/mcp/map-objects/9f1ece9c-86e6-4aac-810a-2b04d14483fa/download",
+    "dragon": "https://api.pixellab.ai/mcp/map-objects/489ad4ca-745a-4e2b-94f2-0e4cc25899d7/download",
+    "stall": "https://api.pixellab.ai/mcp/map-objects/b797c2ee-5628-43f2-89a6-1583f7b8f00c/download",
+    "basket": "https://api.pixellab.ai/mcp/map-objects/4258dd02-4abf-4e6f-9737-8719c45f1ea5/download",
+    "signpost": "https://api.pixellab.ai/mcp/map-objects/878bd95f-120a-4eb4-9a05-2b59b9d6a055/download",
+    "lamppost": "https://api.pixellab.ai/mcp/map-objects/7c937ae9-2d7c-4c1e-9a97-176d2c76cf10/download",
+    "duck": "https://api.pixellab.ai/mcp/map-objects/286cb989-88f8-40fa-a1a2-a542995b9255/download",
+    "possum": "https://api.pixellab.ai/mcp/map-objects/b06eff20-2b3d-4411-a473-506a09c32354/download",
+    "rock": "https://api.pixellab.ai/mcp/map-objects/435bf4ae-71e2-424e-ab65-595132459485/download",
+    "planter": "https://api.pixellab.ai/mcp/map-objects/c01dc665-a339-4382-bf22-7a8b0f2608c5/download",
+    "bed": "https://api.pixellab.ai/mcp/map-objects/cf253722-3f48-4b2c-a04d-e824272f8256/download",
+    "bookshelf": "https://api.pixellab.ai/mcp/map-objects/7ee4a0f1-e0cc-4664-90bb-6cf0814f2325/download",
+    "plant": "https://api.pixellab.ai/mcp/map-objects/2ee5f4c2-6e15-4f1f-91b9-2abd26cef7d1/download",
+    "sofa": "https://api.pixellab.ai/mcp/map-objects/27d944ed-7d8e-4f1d-8b72-f80be04c390f/download",
+    "table": "https://api.pixellab.ai/mcp/map-objects/f348449e-193f-42e1-a468-1bdb5bb14dc4/download",
+    "rug": "https://api.pixellab.ai/mcp/map-objects/61150e75-2a97-4e13-92b4-bca49a1d27e8/download",
+    "floor_2": "https://backblaze.pixellab.ai/file/pixellab-tiles/3fe79f71-2ff3-4427-89e1-8a5c6f48e16a/b2425c37-ad80-4ff8-98c1-6ed0b3319d42/tile_2.png",
+    "floor_5": "https://backblaze.pixellab.ai/file/pixellab-tiles/3fe79f71-2ff3-4427-89e1-8a5c6f48e16a/b2425c37-ad80-4ff8-98c1-6ed0b3319d42/tile_5.png",
+    "floor_7": "https://backblaze.pixellab.ai/file/pixellab-tiles/3fe79f71-2ff3-4427-89e1-8a5c6f48e16a/b2425c37-ad80-4ff8-98c1-6ed0b3319d42/tile_7.png"
+  }
+}

@@ -12,9 +12,10 @@ prop cottage_blue cottage_blue 3 2 solid shadow 1.08
 prop cottage_green cottage_green 3 2 solid shadow 1.08
 prop fountain fountain 3 2 solid anim 0.35 shadow 1.0
 prop bigtree bigtree 2 1 solid shadow 1.7
-prop dragon dragon 4 2 solid anim 1.1 shadow 1.0 overlay zzz 98 -6 0.8
+prop dragon dragon 4 2 solid anim 1.1 shadow 1.0 overlay zzz 52 -12 0.8
 prop stall stall 3 2 solid shadow 1.04
 prop picnic_mat picnic_mat 2 2 flat
+prop rug rug 4 3 flat
 prop basket basket 1 1 solid shadow 0.9
 prop signpost signpost 1 1 solid shadow 0.6
 prop lamppost lamppost 1 1 solid shadow 0.55

@@ -3,7 +3,7 @@
     tools/.venv/Scripts/python tools/make_maps.py
 
 The maps are drawn below as two grids of the same size: ground (one
-character per cell; GROUND in art_world.py says what each means) and objects
+character per cell; GROUND in tiles.py says what each means) and objects
 (props and markers, from PROP_CHARS and MARKER_CHARS). The interiors are
 drawn by hand; the village is laid out with a few helpers so the route, its
 grassy margins (Hero can wander a little) and the forest boundary stay
@@ -38,9 +38,10 @@ PROPS = [
     ('cottage_green', 'cottage_green', 3, 2, 'solid shadow 1.08'),
     ('fountain', 'fountain', 3, 2, 'solid anim 0.35 shadow 1.0'),
     ('bigtree', 'bigtree', 2, 1, 'solid shadow 1.7'),
-    ('dragon', 'dragon', 4, 2, 'solid anim 1.1 shadow 1.0 overlay zzz 98 -6 0.8'),
+    ('dragon', 'dragon', 4, 2, 'solid anim 1.1 shadow 1.0 overlay zzz 52 -12 0.8'),
     ('stall', 'stall', 3, 2, 'solid shadow 1.04'),
     ('picnic_mat', 'picnic_mat', 2, 2, 'flat'),
+    ('rug', 'rug', 4, 3, 'flat'),
     ('basket', 'basket', 1, 1, 'solid shadow 0.9'),
     ('signpost', 'signpost', 1, 1, 'solid shadow 0.6'),
     ('lamppost', 'lamppost', 1, 1, 'solid shadow 0.55'),
@@ -66,6 +67,10 @@ MARKER_CHARS = {
     '7': 'picnic',   # where the pet stops at the end, by the picnic mat
 }
 
+# Props placed by position rather than in the object grids (a rug lies under
+# whatever stands on it): map -> [(prop, column, row of its top-left cell)].
+RUGS = {'bedroom': [('rug', 2, 2)], 'living': [('rug', 2, 2)]}
+
 # Each map's flags (see sdl3-demo/world.h).
 FLAGS = {
     'bedroom': ['background 16 12 18', 'hero_asleep', 'pet_facing left'],
@@ -79,9 +84,9 @@ FLAGS = {
 BEDROOM = ([
     "#W###W####",
     "........v.",
-    "..rrrr....",
-    "..rrrr....",
-    "..rrrr....",
+    "..........",
+    "..........",
+    "..........",
     "..........",
     "..........",
 ], [
@@ -94,21 +99,22 @@ BEDROOM = ([
     "p........p",
 ])
 # B bed, K bookshelf, p plant, & Pet. Hero starts asleep in the bed and
-# gets up at the cell to its right.
+# gets up at the cell to its right. Each room's rug is a flat prop (RUGS),
+# since a character can stand on its corner cell.
 
 LIVING = ([
     "##W####W##",
     "........^.",
-    "..rrrr....",
-    "..rrrr....",
-    "..rrrr....",
+    "..........",
+    "..........",
+    "..........",
     "..........",
     "....ee....",
 ], [
     "..........",
-    "pSS....@.p",
+    "pS.....@.p",
     "..........",
-    "..AA......",
+    "..A.......",
     "..........",
     ".....&....",
     "..........",
@@ -262,7 +268,7 @@ def write(name, layers):
         assert len(a) == len(b) == len(ground[0]), (name, a, b)
     # props in reading order, a forest cell's tree first: characters standing
     # on the same row are drawn in this order
-    props, markers = [], []
+    props, markers = list(RUGS.get(name, [])), []
     for r, (grow, orow) in enumerate(zip(ground, objects)):
         for c, (g, o) in enumerate(zip(grow, orow)):
             if g == 'T':

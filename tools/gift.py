@@ -118,7 +118,7 @@ def check_length(text, limit, what, errors):
 # ---------------------------------------------------------------------------
 # import: the order form's text -> order.json
 # ---------------------------------------------------------------------------
-SECTIONS = {'player': 'hero', 'you': 'partner', 'dog': 'pet'}
+SECTIONS = {'player': 'hero', 'you': 'partner', 'dog': 'pet', 'pet': 'pet'}
 
 
 def parse_form(text):
@@ -225,16 +225,24 @@ def validate(order):
     if len({t['hero'].lower(), t['partner'].lower(), t['pet'].lower()}) < 3:
         warnings.append('two characters share a name, which reads oddly in the dialogue')
 
-    # looks: make sure every choice is a known colour
-    sys.path.insert(0, TOOLS)
-    import looks
+    # looks: make sure every choice (colours, hairstyles, clothes, pet) is known
     try:
-        looks.person(order.get('hero', {}), 'player')
-        looks.person({**order.get('partner', {}), 'trousers': order.get('partner', {}).get('trousers', 'navy')}, 'you')
-        looks.dog(order.get('pet', {}))
+        gift_looks(order)
     except ValueError as e:
         errors.append(str(e))
     return t, warnings, errors
+
+
+def gift_looks(order):
+    """The order's looks for make_art (see looks.py); ValueError for an unknown choice.
+    People without a hairstyle or clothes (orders from before v2) get their role's defaults."""
+    sys.path.insert(0, TOOLS)
+    import looks
+    return {
+        'hero': looks.person(order.get('hero', {}), 'player', looks.HERO_DEFAULTS),
+        'partner': looks.person(order.get('partner', {}), 'you', looks.PARTNER_DEFAULTS),
+        'pet': looks.pet(order.get('pet', {})),
+    }
 
 
 def report(warnings, errors):
@@ -273,18 +281,14 @@ def write_story_txt(order, text, path):
 def make_assets(order, text, folder):
     """The template's assets, recoloured for this gift, with its memory cards, words and story."""
     sys.path.insert(0, TOOLS)
-    import art_chars
-    import looks
     import make_art
     assets = os.path.join(folder, 'assets')
     if os.path.isdir(assets):
         shutil.rmtree(assets)
     shutil.copytree(TEMPLATE_ASSETS, assets, ignore=shutil.ignore_patterns('*.aseprite', 'memories'))
-    partner = dict(order['partner'])
-    partner.setdefault('trousers', 'navy')
-    art_chars.apply_looks(looks.person(order['hero'], 'player'), looks.person(partner, 'you'), looks.dog(order['pet']))
     photos = os.path.join(folder, 'photos')
-    make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}))
+    make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}),
+                      looks=gift_looks(order), theme=order.get('theme', 'summer'))
     write_gift_txt(text, os.path.join(assets, 'gift.txt'))
     write_story_txt(order, text, os.path.join(assets, 'story.txt'))
     have = [f for f in os.listdir(photos) if f.startswith('memory')] if os.path.isdir(photos) else []

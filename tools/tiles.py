@@ -1,0 +1,405 @@
+"""Ground tiles, 32x32 and drawn 1:1: every kind of ground a map can use.
+
+Most of the ground comes from PixelLab top-down tilesets (art-src/pixellab/
+tilesets/), which are corner (Wang) sets: 16 tiles joining two terrains by
+which of a tile's four corners are which. The game instead picks one of 16
+tiles per cell by which of its four NEIGHBOURS are the same kind (an edge
+autotile), so edge_tiles() turns a corner set into an edge set: each 32px
+tile is four 16px quarters, each cut from the corner tile whose boundary runs
+the right way, offset so the bank sits a few pixels inside the cell. Plain
+ground (grass, floor) then needs no variants, and the bank never spills into
+the next cell.
+
+Hedges are a tileset too (the hedge is the upper terrain, raised above the
+grass). The rest (fences, bridges, walls, stairs, the doormat) is drawn here,
+and rocks and flowerbeds are PixelLab objects stood on grass.
+
+A theme (summer, winter) picks which tilesets and objects the ground uses;
+GROUND says what each map character means (make_art.py writes it to
+assets/ground.txt for the game).
+"""
+import functools
+import json
+import os
+import random
+from PIL import Image
+
+import recolour as rc
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TILESETS = os.path.join(ROOT, 'art-src', 'pixellab', 'tilesets')
+OBJECTS = os.path.join(ROOT, 'art-src', 'pixellab', 'objects')
+T, H = 32, 16
+N_, E_, S_, W_ = 1, 2, 4, 8
+OUTLINE = (0, 0, 0, 255)
+CLEAR = (0, 0, 0, 0)
+
+THEMES = {
+    'summer': {
+        'path': 'grass_path', 'water': 'grass_water', 'meadow': 'grass_meadow',
+        'hedge': 'grass_hedge', 'rock': 'rock', 'flowerbed': 'planter', 'floor': 'floor',
+        'flowers': [(255, 255, 255), (255, 224, 102), (255, 154, 176), (199, 155, 255), (255, 122, 107)],
+        'meadow_flowers': [(255, 255, 255), (255, 106, 106), (199, 155, 255), (111, 176, 255)],
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+@functools.lru_cache(maxsize=None)
+def wang(name):
+    """corner tuple (NW, NE, SW, SE), each 'L' lower or 'U' upper -> tile image."""
+    sheet = Image.open(os.path.join(TILESETS, name + '.png')).convert('RGBA')
+    with open(os.path.join(TILESETS, name + '.json')) as f:
+        meta = json.load(f)
+    tiles = {}
+    for t in meta['tiles']:
+        c, b = t['corners'], t['box']
+        key = tuple('L' if c[k] == 'lower' else 'U' for k in ('NW', 'NE', 'SW', 'SE'))
+        tiles[key] = sheet.crop((b['x'], b['y'], b['x'] + b['width'], b['y'] + b['height']))
+    return tiles
+
+
+@functools.lru_cache(maxsize=None)
+def obj(name):
+    return Image.open(os.path.join(OBJECTS, name + '.png')).convert('RGBA')
+
+
+def edge_tiles(name, margin=4, region='L'):
+    """16 edge-autotiles (index = N|E|S|W bits of same-kind neighbours) for the
+    `region` terrain ('L' lower, 'U' upper) of a corner tileset."""
+    wt = wang(name)
+    R, O = region, 'U' if region == 'L' else 'L'
+    a, b = H - margin, margin
+    W = lambda *k: wt[k]
+    out = []
+    for m in range(16):
+        n, e, s, w = bool(m & N_), bool(m & E_), bool(m & S_), bool(m & W_)
+        q = []
+        q.append(((0, 0),) + ((W(R, R, R, R), 0, 0) if n and w else (W(O, R, O, R), a, 0) if n else (W(O, O, R, R), 0, a) if w else (W(O, O, O, R), a, a)))
+        q.append(((H, 0),) + ((W(R, R, R, R), H, 0) if n and e else (W(R, O, R, O), b, 0) if n else (W(O, O, R, R), H, a) if e else (W(O, O, R, O), b, a)))
+        q.append(((0, H),) + ((W(R, R, R, R), 0, H) if s and w else (W(O, R, O, R), a, H) if s else (W(R, R, O, O), 0, b) if w else (W(O, R, O, O), a, b)))
+        q.append(((H, H),) + ((W(R, R, R, R), H, H) if s and e else (W(R, O, R, O), b, H) if s else (W(R, R, O, O), H, b) if e else (W(R, O, O, O), b, b)))
+        tile = Image.new('RGBA', (T, T))
+        for (qx, qy), src, x0, y0 in q:
+            tile.paste(src.crop((x0, y0, x0 + H, y0 + H)), (qx, qy))
+        out.append(tile)
+    return out
+
+
+def plain(name, region='U'):
+    return wang(name)[(region,) * 4]
+
+
+def flips(tile):
+    """Four looks of one seamless tile (mirrored), to break up the repeat."""
+    return [tile, tile.transpose(Image.FLIP_LEFT_RIGHT), tile.transpose(Image.FLIP_TOP_BOTTOM),
+            tile.transpose(Image.FLIP_LEFT_RIGHT).transpose(Image.FLIP_TOP_BOTTOM)]
+
+
+def put(img, x, y, c):
+    if 0 <= x < img.width and 0 <= y < img.height:
+        img.putpixel((int(x), int(y)), tuple(c[:3]) + (255,))
+
+
+def shade(c, t):
+    return rc.mix(c + (255,) if len(c) == 3 else c, (38, 30, 72, 255), t) if t > 0 else rc.mix(c + (255,) if len(c) == 3 else c, (255, 246, 196, 255), -t)
+
+
+def flower_tile(base, seed, colours, count=3):
+    """Grass with a few little flowers: a plus of petals round a yellow middle."""
+    rnd = random.Random(seed)
+    t = base.copy()
+    spots = []
+    for _ in range(count):
+        for _try in range(30):
+            x, y = rnd.randrange(3, T - 4), rnd.randrange(3, T - 4)
+            if all(abs(x - a) + abs(y - b) > 7 for a, b in spots):
+                spots.append((x, y))
+                break
+    for x, y in spots:
+        col = rnd.choice(colours)
+        dark = shade(col, 0.35)
+        put(t, x + 1, y + 2, shade(t.getpixel((x + 1, y + 2)), 0.3))      # a little shadow
+        put(t, x, y + 2, shade(t.getpixel((x, y + 2)), 0.3))
+        for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
+            put(t, x + dx, y + dy, col)
+        put(t, x + 1, y + 1, dark)
+        put(t, x, y, (255, 214, 90))
+    return t
+
+
+def stand(base, thing, shadow=True, dy=0):
+    """A small object stood on a ground tile, bottom-centred, with a soft shadow."""
+    t = base.copy()
+    bb = thing.getbbox()
+    o = thing.crop(bb)
+    x0, y0 = (T - o.width) // 2, T - o.height - 1 + dy
+    if shadow:
+        cx, cy, rx, ry = T / 2 + 1, T - 3 + dy, o.width / 2, 3
+        for y in range(T):
+            for x in range(T):
+                if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1:
+                    t.putpixel((x, y), rc.mix(t.getpixel((x, y)), (30, 40, 60, 255), 0.3))
+    t.alpha_composite(o, (x0, max(0, y0)))
+    return t
+
+
+# ---------------------------------------------------------------------------
+# drawn pieces
+# ---------------------------------------------------------------------------
+WOOD = [(106, 64, 48), (150, 96, 60), (196, 140, 86), (226, 178, 116), (246, 214, 158)]
+
+
+def fence(base, mask):
+    """A wooden rail fence along its neighbours, on grass: posts and two rails."""
+    t = base.copy()
+    horiz = bool(mask & (E_ | W_)) or not mask & (N_ | S_)
+    vert = bool(mask & (N_ | S_))
+
+    def rail_h(x0, x1, y):
+        for x in range(x0, x1 + 1):
+            for k, c in enumerate((OUTLINE, WOOD[3], WOOD[2], WOOD[1], OUTLINE)):
+                put(t, x, y + k, c)
+            for k in (5, 6):   # its shadow on the grass
+                put(t, x, y + k, shade(t.getpixel((x, y + k)), 0.28))
+
+    def rail_v(y0, y1, x):
+        for y in range(y0, y1 + 1):
+            for k, c in enumerate((OUTLINE, WOOD[3], WOOD[2], WOOD[1], OUTLINE)):
+                put(t, x + k, y, c)
+            put(t, x + 5, y, shade(t.getpixel((x + 5, y)), 0.28))
+
+    if horiz:
+        x0 = 0 if mask & W_ else 12
+        x1 = T - 1 if mask & E_ else 19
+        rail_h(x0, x1, 9)
+        rail_h(x0, x1, 17)
+    if vert:
+        y0 = 0 if mask & N_ else 8
+        y1 = T - 1 if mask & S_ else 26
+        rail_v(y0, y1, 13)
+    # the post: a little cylinder, lit on the left, with a cap
+    for y in range(26, 30):
+        for x in range(13, 22):
+            put(t, x, y, shade(t.getpixel((x, y)), 0.3))
+    for y in range(4, 27):
+        for x in range(12, 20):
+            if x in (12, 19) or y == 26:
+                put(t, x, y, OUTLINE)
+            else:
+                put(t, x, y, WOOD[4] if x == 13 else WOOD[3] if x < 16 else WOOD[2] if x < 18 else WOOD[1])
+    for x in range(12, 20):
+        put(t, x, 3, OUTLINE)
+    for x in range(13, 19):
+        put(t, x, 4, WOOD[4])
+    return t
+
+
+def bridge(water, horizontal, mask):
+    """Wooden planks across the water. Bridges wider than a cell join up: the
+    edges (and the shadow on the water) only go where the next cell isn't bridge."""
+    t = water.copy()
+    if horizontal:   # walked left-right: its edges are at the top and bottom
+        near, far = not mask & N_, not mask & S_
+    else:
+        near, far = not mask & W_, not mask & E_
+    lo = 3 if near else 0
+    hi = T - 5 if far else T - 1
+    for y in range(T):
+        for x in range(T):
+            along, across = (x, y) if horizontal else (y, x)
+            if lo <= across <= hi:
+                k = along % 6
+                col = WOOD[3] if k in (1, 2) else WOOD[2] if k in (3, 4) else WOOD[1] if k == 5 else WOOD[4]
+                if near and across == lo or far and across == hi:
+                    col = OUTLINE[:3]
+                elif near and across == lo + 1:
+                    col = WOOD[4]
+                elif far and across == hi - 1:
+                    col = WOOD[0]
+                t.putpixel((x, y), col + (255,))
+            elif far and across in (hi + 1, hi + 2):
+                t.putpixel((x, y), rc.mix(t.getpixel((x, y)), (20, 40, 90, 255), 0.45))
+    return t
+
+
+WALLPAPER, WALLPAPER_D, TRIM = (251, 236, 202), (236, 213, 164), (122, 78, 52)
+
+
+def wall(window=False):
+    """The back wall, face on: a dark cornice, striped wallpaper, a lit wooden wainscot."""
+    t = Image.new('RGBA', (T, T))
+    for y in range(T):
+        for x in range(T):
+            col = WALLPAPER_D if x % 8 in (2, 3) else WALLPAPER
+            if y >= 16:
+                col = shade(col, 0.04 + (y - 16) * 0.006)[:3]
+            t.putpixel((x, y), col + (255,))
+    for y in range(0, 4):
+        for x in range(T):
+            t.putpixel((x, y), shade(TRIM, 0.2))
+    for x in range(T):
+        t.putpixel((x, 4), TRIM + (255,))
+        t.putpixel((x, 5), shade(WALLPAPER, 0.18))
+        t.putpixel((x, 6), shade(WALLPAPER, 0.08))
+    for y in range(T - 10, T):
+        for x in range(T):
+            t.putpixel((x, y), WOOD[1] + (255,))
+    for x in range(T):
+        t.putpixel((x, T - 10), WOOD[3] + (255,))
+        t.putpixel((x, T - 9), WOOD[2] + (255,))
+        t.putpixel((x, T - 1), WOOD[0] + (255,))
+    for x in range(0, T, 16):
+        for y in range(T - 7, T - 2):
+            t.putpixel((x + 7, y), WOOD[0] + (255,))
+    if window:
+        frame, frame_d, glass = (251, 251, 246), (207, 202, 216), (143, 208, 242)
+        for y in range(6, 23):
+            for x in range(6, 26):
+                t.putpixel((x, y), frame + (255,))
+        for y in range(8, 21):
+            for x in range(8, 24):
+                t.putpixel((x, y), glass + (255,))
+        for x in range(8, 24):
+            t.putpixel((x, 8), (90, 160, 208, 255))
+        for y in range(8, 21):
+            t.putpixel((8, y), (90, 160, 208, 255))
+        for (x, y) in ((11, 11), (12, 10), (13, 11), (18, 15), (19, 14)):
+            t.putpixel((x, y), (230, 247, 255, 255))
+        for y in range(8, 21):
+            t.putpixel((16, y), frame + (255,))
+        for x in range(8, 24):
+            t.putpixel((x, 14), frame + (255,))
+        for y in range(6, 23):
+            t.putpixel((25, y), frame_d + (255,))
+        for x in range(6, 26):
+            t.putpixel((x, 22), frame_d + (255,))
+        for y in range(22, 25):
+            for x in range(4, 28):
+                t.putpixel((x, y), (WOOD[3] if y == 22 else WOOD[2]) + (255,))
+        for x0 in (3, 24):   # curtains, lit on the left
+            for y in range(6, 21):
+                for x in range(x0, x0 + 5):
+                    c = (238, 142, 160) if x < x0 + 3 else (200, 100, 120)
+                    t.putpixel((x, y), c + (255,))
+            t.putpixel((x0, 6), (255, 184, 196, 255))
+    return t
+
+
+def stairs(down):
+    t = Image.new('RGBA', (T, T), (WOOD[0] if down else WOOD[2]) + (255,))
+    for step in range(4):
+        y = step * 8
+        col = rc.mix((58, 42, 34, 255), WOOD[2] + (255,), step / 4) if down else rc.mix(WOOD[3] + (255,), WOOD[1] + (255,), step / 4)
+        for x in range(2, T - 2):
+            t.putpixel((x, y), shade(col, -0.2))
+            for k in range(1, 6):
+                t.putpixel((x, y + k), col)
+            t.putpixel((x, y + 6), shade(col, 0.2))
+            t.putpixel((x, y + 7), shade(col, 0.4))
+    for y in range(T):
+        for x in (0, 1, T - 2, T - 1):
+            t.putpixel((x, y), (WOOD[0] if x in (0, T - 1) else WOOD[1]) + (255,))
+    return t
+
+
+def doormat(floor, mask):
+    """A coir doormat; side by side, mats join into one long one."""
+    t = floor.copy()
+    x0 = 0 if mask & W_ else 4
+    x1 = T - 1 if mask & E_ else T - 5
+    for y in range(8, 26):
+        for x in range(x0, x1 + 1):
+            edge = y in (8, 25) or (x == x0 and not mask & W_) or (x == x1 and not mask & E_)
+            t.putpixel((x, y), (122, 82, 52, 255) if edge else ((185, 133, 82, 255) if x % 3 else (162, 112, 63, 255)))
+    for x in range(x0 + 1, x1 + 2):   # its shadow on the boards
+        if x < T:
+            t.putpixel((x, 26), rc.mix(t.getpixel((x, 26)), (40, 24, 20, 255), 0.35))
+    return t
+
+
+# ---------------------------------------------------------------------------
+# water's second frame: the ripples drift
+# ---------------------------------------------------------------------------
+def shimmer(tile, water_base):
+    """Move the water's light ripples two pixels to the right (where it is still water)."""
+    t = tile.copy()
+    p = tile.load()
+    q = t.load()
+    bl = rc.lightness(water_base)
+    is_water = lambda c: c[3] and abs(rc.hsv(c)[0] - rc.hsv(water_base)[0]) < 25 and rc.hsv(c)[1] > 0.25
+    lights = [(x, y) for y in range(T) for x in range(T)
+              if p[x, y][3] and rc.lightness(p[x, y]) > bl + 18 and (rc.hsv(p[x, y])[1] < 0.35)]
+    for x, y in lights:
+        q[x, y] = water_base
+    for x, y in lights:
+        nx = x + 2
+        if nx < T and (is_water(p[nx, y]) or (nx, y) in lights):
+            q[nx, y] = p[x, y]
+    return t
+
+
+# ---------------------------------------------------------------------------
+# all ground tiles for a theme, in atlas order
+# ---------------------------------------------------------------------------
+def tile_groups(theme='summer'):
+    th = THEMES[theme]
+    grass = plain(th['path'], 'U')
+    grass4 = flips(grass)
+    meadow = edge_tiles(th['meadow'], margin=0, region='L')
+    water = edge_tiles(th['water'], margin=4, region='L')
+    wl = plain(th['water'], 'L')
+    counts = {}
+    for c in wl.getdata():
+        counts[c] = counts.get(c, 0) + 1
+    water_base = rc.most_common(counts)
+    floor_tiles = [obj(f'{th["floor"]}_{i}') for i in (2, 5, 7)]
+    planter = obj(th['flowerbed'])
+    return [
+        ('GRASS', grass4),
+        ('FLOWERS', [flower_tile(grass4[i], 10 + i, th['flowers']) for i in range(3)]),
+        ('LONG_GRASS', meadow),
+        ('WILDFLOWERS', [flower_tile(t, 40 + i, th['meadow_flowers'], 2) for i, t in enumerate(meadow)]),
+        ('PATH', edge_tiles(th['path'], margin=4, region='L')),
+        ('WATER', water),
+        ('WATER2', [shimmer(t, water_base) for t in water]),
+        ('BRIDGE_H', [bridge(wl, True, m) for m in range(16)]),
+        ('BRIDGE_V', [bridge(wl, False, m) for m in range(16)]),
+        ('FENCE', [fence(grass, m) for m in range(16)]),
+        ('HEDGE', edge_tiles(th['hedge'], margin=2, region='U')),
+        ('ROCK', [stand(grass, obj(th['rock']))]),
+        ('FLOWERBED', [stand(g, planter, shadow=True) for g in grass4[:3]]),
+        ('FLOOR', floor_tiles),
+        ('WALL', [wall()]),
+        ('WALL_WINDOW', [wall(True)]),
+        ('STAIRS_DOWN', [stairs(True)]),
+        ('STAIRS_UP', [stairs(False)]),
+        ('DOORMAT', [doormat(floor_tiles[0], m) for m in range(16)]),
+    ]
+
+
+# What each ground character means (make_art.py writes it to assets/ground.txt):
+# (char, group, fixed|random|auto, flags), as ground.txt describes them.
+GROUND = [
+    (',', 'GRASS', 'random', ''),
+    ('T', 'GRASS', 'random', 'solid'),
+    (';', 'FLOWERS', 'random', ''),
+    ('l', 'LONG_GRASS', 'auto', 'joins lw'),
+    ('w', 'WILDFLOWERS', 'auto', 'joins lw'),
+    ('=', 'PATH', 'auto', 'road joins =HI'),
+    ('~', 'WATER', 'auto', 'solid joins ~HI anim WATER2'),
+    ('H', 'BRIDGE_H', 'auto', 'road joins H'),
+    ('I', 'BRIDGE_V', 'auto', 'road joins I'),
+    ('f', 'FENCE', 'auto', 'solid'),
+    ('h', 'HEDGE', 'auto', 'solid'),
+    ('o', 'ROCK', 'fixed', 'solid'),
+    ('*', 'FLOWERBED', 'random', 'solid'),
+    ('#', 'WALL', 'fixed', 'solid wall'),
+    ('W', 'WALL_WINDOW', 'fixed', 'solid wall window'),
+    ('.', 'FLOOR', 'random', 'road'),
+    ('v', 'STAIRS_DOWN', 'fixed', ''),
+    ('^', 'STAIRS_UP', 'fixed', ''),
+    ('e', 'DOORMAT', 'auto', 'joins e'),
+]

@@ -78,10 +78,13 @@ CMakeUserPresets.json
 tools/.venv/
 __pycache__/
 
-# Gift photos and real orders stay on this machine. Hand-edited sprites
-# are part of the template, so they are committed.
+# Gift photos and real orders stay on this machine. The PixelLab art and
+# hand-edited sprites are part of the template, so they are committed
+# (sprites-v1 holds hand edits of the old, half-resolution art).
 art-src/*
 !art-src/sprites/
+!art-src/sprites-v1/
+!art-src/pixellab/
 
 # Deploy secrets
 .env

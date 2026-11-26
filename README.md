@@ -1,6 +1,6 @@
 # pixel-gift-game
 
-A personalised gift you can play: a small top-down adventure that works like a playable card. The hero is woken by their pet, follows it (very unreliably) through a village past six memories, and finds their partner waiting with a picnic and a message. Each gift swaps in its own names, words, colours and photos.
+A personalised gift you can play: a small top-down adventure that works like a playable card. The hero is woken by their pet, follows it (very unreliably) through a village past six memories, and finds their partner waiting with a picnic and a message. Each gift swaps in its own names, words, looks (hairstyle, clothes, colours, the pet) and photos.
 
 The code in this repo carries a **placeholder story** (Alex, Sam and Biscuit the dog) and drawn placeholder memory cards. Real orders never get committed here.
 
@@ -42,7 +42,9 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
 
 `orders/` and `site/` hold buyers' names, words and photos, so they're never committed. Back them up somewhere private: the password and link of every live gift are in `orders/<id>/order.json`.
 
-**What a buyer can choose** is in `tools/looks.py` (skin, hair, outfit and trousers for the two people, a coat for the dog), mirrored in the order form. Each choice is a palette swap of the drawn characters, so a new option is one line in each. The player always has long hair and a dress, the partner short hair and trousers, and the pet is a dog: other bodies need new sprites in `tools/art_chars.py`. Text limits (what fits on screen) are `LIMITS` in `tools/gift.py`, also mirrored in the form.
+**What a buyer can choose** is in `tools/looks.py`. For each person: a hairstyle (12, or bald), clothes (jumper, dress, hoodie, shirt, coat, Christmas jumper), extras (beard, glasses, beanie, Santa hat), and colours for skin, hair, top and trousers. Any look works for either person, so nothing asks about gender. For the pet: dog or cat, and a coat. In `order.json` these are each person's `hairstyle`, `clothes`, `extras` (a list, or comma-separated), `skin`, `hair`, `outfit` (the top's colour) and `trousers`, and the pet's `kind` and `coat`. A person without `hairstyle` or `clothes` (orders from before v2) gets their role's old look: the player long wavy hair and a dress, the partner short hair and a jumper. **The order form doesn't offer the new choices yet** (only the colours), so for now add them to `order.json` by hand. Text limits (what fits on screen) are `LIMITS` in `tools/gift.py`, also mirrored in the form.
+
+`order.json` can also say `"theme"` (default `summer`). Only the summer village exists so far; the snowy one is next (see *Themes* below).
 
 ## Project layout
 
@@ -54,20 +56,20 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
   - `input.h`: keyboard/touch input and the on-screen touch controls.
 - **`content/stories/`** holds story templates. `picnic.txt` is the one every gift uses for now; its format is at the top.
 - **`assets/`** holds the game's files, all generated: `tiles.png`, `sprites/`, `memories/`, `maps/`, plus the files that describe them, `ground.txt` (how each map character is drawn and whether it blocks), `sprites.txt` (frame counts), `props.txt` (what maps can place) and `story.txt`. Desktop builds read this folder directly; the build also copies it next to the exe. The web build carries none: `tools/gift.py` injects a gift's own copy.
-- **`tools/`** has Python scripts that draw all the art, build the maps and fill in the story (see below).
+- **`tools/`** has Python scripts that build all the art, the maps and the story (see below).
+- **`art-src/pixellab/`** holds the PixelLab art everything is built from (about 1.2 MB, committed), and `sources.json`, the PixelLab id of every piece (see *PixelLab art*).
 - **`art-src/photos/`** holds memory photos (`memory1.jpg` … `memory6.jpg`) for a gift. It **isn't committed**; missing photos get a drawn placeholder card.
-
-- **`art-src/sprites/`** holds hand-edited sprites that replace the drawn ones (see below).
+- **`art-src/sprites/`** holds hand-edited sprites that replace the generated ones (see below); it's empty now. **`art-src/sprites-v1/`** keeps the hand-edited trees and fountain from the old half-resolution art, unused.
 - **`assets/gift.txt`**: the placeholder gift's names and words. Each order gets its own, written by `tools/gift.py`.
 - **`web/shell.html`** is the page wrapped around the web build. It also holds the password gate and writes a gift's assets into the game's filesystem.
 - **`web/order/index.html`** is the buyer's order form; **`web/site-index.html`** the site's front page.
-- **`tools/gift.py`** turns an order into a delivered gift (see *Making a gift*). `tools/looks.py` has the colour choices.
+- **`tools/gift.py`** turns an order into a delivered gift (see *Making a gift*). `tools/looks.py` has the choices a buyer can make.
 
 ## Changing the story, art and maps
 
 **Words:** a gift's words are in its `gift.txt` (for an order, edit `order.json` and rebuild it). The story everyone shares, every beat and line of dialogue, is the template `content/stories/picnic.txt`; `tools/make_story.py` fills in the placeholder gift's names into `assets/story.txt`, and `gift.py build` does the same for each order. Templates can use pronouns as well as names (`{partner.they}`, `{hero.their}`, ...), filled in from each person's choice. The built-in font is plain ASCII, so use straight quotes (`'`, `"`) and no emoji; `gift.py` cleans buyers' text.
 
-**Art and maps** are drawn by code, so they can be tweaked and regenerated at any time. The scripts need Python 3 and Pillow, installed into a local virtual environment once:
+**Art and maps** are built by scripts, so they can be tweaked and regenerated at any time. The art is drawn **1:1, 32 px to a tile** (one image pixel is one game pixel; the game's logical screen is 384x288, 12x9 tiles), from PixelLab art kept in `art-src/pixellab/` (see *PixelLab art*). The scripts need Python 3 and Pillow, installed into a local virtual environment once:
 
 ```bash
 python -m venv tools/.venv
@@ -83,13 +85,51 @@ tools/.venv/Scripts/python tools/make_maps.py    # assets/maps/*.txt, props.txt
 tools/.venv/Scripts/python tools/make_story.py   # assets/story.txt
 ```
 
-- `tools/art_chars.py`: the hero, partner and pet, as text pixel grids where one character is one pixel. Change colours in the palettes at the top.
-- `tools/art_world.py`: ground tiles, props and landmarks. `GROUND` says what each map character means (its tiles, whether it blocks, whether the pet prefers it), so a new kind of ground is a new tile group plus one line there.
-- `tools/make_art.py`: also turns `art-src/photos/memoryN.*` into the pixel-art memory cards, and draws a placeholder card for any memory without a photo. `CROPS` zooms in on a photo.
-- `tools/make_maps.py`: `PROPS` lists what maps can place (sprite, footprint, flags). The bedroom and living room are drawn by hand as text grids. The village is laid out with helpers: clearings, the route with its grassy margins (how far the hero can stray), the stream, landmarks, and markers for the pet's stops.
+- `tools/make_art.py`: builds everything below into `assets/` for the template's placeholder gift (`gift.py` calls its `generate()` with each order's looks and theme). It also turns `art-src/photos/memoryN.*` into the pixel-art memory cards (kept chunky: one photo pixel is 2x2 game pixels), and draws a placeholder card for any memory without a photo. `CROPS` zooms in on a photo.
+- `tools/people.py`: the hero and the partner, put together like a paper doll (see *How people are made*).
+- `tools/pets.py`: the pet: dog or cat, walking, sitting (a little hop when excited) and curled up asleep, in any coat.
+- `tools/recolour.py`: moves a class of pixels (skin, hair, top, a coat) to a new colour, keeping the art's own shading.
+- `tools/tiles.py`: the ground tiles, by theme. `GROUND` says what each map character means (its tiles, whether it blocks, whether the pet prefers it). Most ground comes from PixelLab corner tilesets, which `edge_tiles()` turns into the game's edge autotiles (see *PixelLab art*); fences, bridges, walls, stairs and the doormat are drawn in code.
+- `tools/props.py`: trees, buildings, landmarks and furniture (PixelLab objects, cropped), plus the second frame of animated props (fountain shimmer, dragon breathing, duck bob, possum peeking), the little extras drawn in code (the pet's "!", the dragon's snores, the heart, the birds, the picnic blanket), and `bed_sleeping`, the bed with the hero's own head on the pillow.
+- `tools/make_maps.py`: `PROPS` lists what maps can place (sprite, footprint, flags). The bedroom and living room are drawn by hand as text grids; their rugs are flat props (`RUGS`). The village is laid out with helpers: clearings, the route with its grassy margins (how far the hero can stray), the stream, landmarks, and markers for the pet's stops.
 - `tools/story.py`: fills in a story template's names and pronouns; used by `make_story.py` and `gift.py`.
-- **Hand-edited sprites** go in `art-src/sprites/`. A PNG there named after a sprite (for example `pet_sit.png`) is used in place of the drawn one, so re-running `make_art.py` never overwrites it. These files are at art resolution, half the in-game size, so one pixel is one art pixel; `make_art.py` scales them up 2x. To get a starting copy of the current art, run `tools/.venv/Scripts/python tools/make_art.py --export pet_sit hero_walk_down`. A strip's width must divide evenly into its frame count (listed in `assets/sprites.txt`). Otherwise any size works: characters are drawn bottom-centred on their tile, so a taller or wider sprite just sticks out further. Keep `.aseprite` source files next to the PNGs if you like, since only the `.png` is read.
-- `tools/preview.py`: draws a contact sheet of the sprites for checking, e.g. `tools/.venv/Scripts/python tools/preview.py make_art.preview_sprites sheet.png 4`, run from `tools/`.
+- **Hand-edited sprites** go in `art-src/sprites/`. A PNG there named after a sprite (for example `pet_sit.png`) is used in place of the generated one, so re-running `make_art.py` never overwrites it. It's 1:1 with the game. To get a starting copy of the current art, run `tools/.venv/Scripts/python tools/make_art.py --export pet_sit hero_walk_down`. A strip's width must divide evenly into its frame count (listed in `assets/sprites.txt`). Otherwise any size works: characters are drawn bottom-centred on their tile, so a taller or wider sprite just sticks out further. Keep `.aseprite` source files next to the PNGs if you like, since only the `.png` is read. A hand-edited person or pet sprite replaces it for every gift, whatever its looks, so hand-edit props rather than people.
+- `tools/preview.py`: contact sheets for checking: `preview.py sprites sheet.png` (every built sprite) and `preview.py people sheet.png` (every hairstyle on every outfit, to catch clashes; about 20 s).
+
+### How people are made
+
+Every person starts from one base body (PixelLab state `Idle`: bald, white t-shirt, grey shorts). Each outfit, hairstyle and extra is a PixelLab *state* of that body, so they all share its head and proportions. A person's sprite is:
+
+1. **an outfit's frames**: its body, clothes and bald head in each pose (walking front, back and side; sitting). Walking left is walking right mirrored;
+2. **the base's head**, pasted over each frame's own head (found by matching), so faces, hair and extras line up in every frame;
+3. **a face**: neutral, blink, happy (eyes shut, for lying down and sleeping) or surprised, drawn onto the front head (`face()`);
+4. **hair and extras**: each is cut from its state as the pixels that differ from the bald base (`layer()`), plus head pixels it takes away (`erased()`). Beard and glasses go under the hair, hats over it; under a hat, hair that would poke out above the brim is dropped and big hair is tucked in (`TUCK_UNDER_HATS`);
+5. **colours**: each pixel gets a class (skin, blush, brow, hair, top, bottom, outline or fixed) and each class moves to the buyer's colour. Outfits are drawn green on top and blue below so the two can be told apart; brows follow the hair; blush follows the skin, softer on deeper skin.
+
+Lying down is the standing front view with its eyes shut (on a mat or in bed, seen from above, that reads as lying). Sprites are 48x56 with the feet on the bottom row. A new hairstyle or extra is one PixelLab state, nothing else; a new outfit is a state plus its poses (see *PixelLab art*). Then add a line to `HAIRSTYLES`, `OUTFITS` or `EXTRAS` in `people.py`.
+
+### Themes
+
+`tiles.THEMES` and `props.THEMES` pick which tilesets and objects a theme uses for the same map characters and prop names, so a theme is new art, not new maps. Only `summer` exists. `winter` (the snowy village for Christmas) needs: snow-to-path, snow-to-water (icy) and snow meadow tilesets and a snowy hedge, all chained to one snow tile; snowy versions of the trees, cottages, fountain, stall, lamppost, signpost, rock, planter and possum bush; and probably a few winter landmarks (a snowman, a Christmas tree) with a winter story template, since `picnic.txt` is summery.
+
+### PixelLab art
+
+The sprites and tiles were generated with [PixelLab](https://pixellab.ai) through its MCP server (Claude can call it), and are kept in `art-src/pixellab/`, so building never needs PixelLab. `art-src/pixellab/sources.json` lists every piece by its PixelLab id; after adding or regenerating art there, add it to `sources.json` and download it:
+
+```bash
+tools/.venv/Scripts/python tools/fetch_pixellab.py            # everything
+tools/.venv/Scripts/python tools/fetch_pixellab.py people     # one source
+```
+
+Downloads need no login: each id is the key to its own files. What we learned making the current set:
+
+- **People** are one character group, id `a4f3fd2c-e085-469f-8be1-63c7ccbc5c54` (the bald base, made with `create_character`, v3, 52 px, low top-down). Make a new hairstyle, outfit or extra with `create_character_state` on that id (10 generations), describing only the change and "everything else the same, same pose", e.g. *"same bald person, now with a chin-length medium brown bob..."*. Hair in **medium brown**; outfits with a **plain green** top and **plain blue** trousers (or tights); shoes and accessories in their own colours. Name the state `hair_...`, `outfit_...` or `extra_...`; the download folder takes that name.
+- **Poses:** animate each outfit state with `animate_character`, **`mode="skeleton-v3"`** (3 generations a direction): `template_animation_id="walking-4-frames"` for south, north and east, named `walk`; and `move={"name": "sit"}`, `frame_count=4`, south, named `sit`. Skeleton-v3 keeps the character's proportions and face; plain template mode redraws it smaller with a different face, and v3 custom barely moves the legs. The library has moves for later poses: `sit_seat` (a bench), `wave`, `kneel`, `eat` (a mug), `lie_down`; a hug or holding a present needs poses written by hand (the first call without poses returns the format, free).
+- **Pets** are `create_character_pro_flash` with `template_id` `dog` or `cat`, 48x48, `style_image` set to a person's front view so they match (6 generations), animated with skeleton-v3: `walk-4-frames` (south, north, east), `move` `sit`, and `move` `sleep` (curled up; `lie_down` looks like crouching from the front). Coats are recoloured, so draw one clear two-tone coat. PixelLab has no bird or lizard template: those need a drawn sprite turned into a character with `mode="pro"` (10-25 generations) and v3 animations.
+- **Ground** is `create_topdown_tileset`, `mode="pro"`, 32 px, `view="low top-down"` (15 generations), chained so every set shares one grass tile (`upper_base_tile_id` / `lower_base_tile_id` = the grass base `15669006-a73a-4acd-b4b0-0676ab787097`). `transition_size=0.25` gives the raised grass bank along paths and water; the hedge is a tileset with the hedge as the raised upper terrain. `edge_tiles(name, margin, region)` turns a set into the game's 16 edge autotiles: each tile is four 16 px quarters cut from the corner tile whose boundary runs the right way, offset so the bank sits `margin` px inside the cell. Plain floor tiles came from `create_tiles_pro` (`tile_view="top-down"`, `outline_mode="segmentation"`); only tiles with the same plank seams tile with each other (2, 5 and 7 of that set).
+- **Props** are `create_map_object` (1 generation each), `view="low top-down"`, `single color outline`, `medium shading`, described as "cozy farming game style" and "no ground beneath" (or "the building only with no grass or ground around it"), or they come with a patch of grass. Canvas sizes used: trees 48x64, the big tree 128x160, cottages 112x112, fountain and stall 96x96, dragon 128x96, small props 32x32 to 32x64. Flat things (picnic blanket, rug) use `view="high top-down"`.
+- **Limits:** at most 10 jobs at once (more are refused, so queue in waves); generations come from the monthly allowance (5,000 on the current plan). `wait_for_jobs` waits without polling.
+- **Holes:** the game's autotile looks at four neighbours, not eight, so inner corners (a pond's staircase edge, where a wide path turns) are square notches. Reading diagonals would fix it: a 47-tile blob mode in `world.h` plus `edge_tiles` cutting inner-corner quarters from the three-corner tiles.
 
 ## Native (desktop) build
 

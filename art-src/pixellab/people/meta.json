@@ -1,0 +1,240 @@
+{
+ "Idle": {
+  "id": "a4f3fd2c-e085-469f-8be1-63c7ccbc5c54",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_long_wavy": {
+  "id": "300275aa-479f-4800-b94a-26d326cf148d",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "outfit_jumper_jeans": {
+  "id": "147b74c5-2f40-4839-8f16-3e6f7fd403f4",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {
+   "walk": {
+    "east": 4,
+    "north": 4,
+    "south": 4
+   },
+   "sit": {
+    "south": 4
+   }
+  }
+ },
+ "hair_short_neat": {
+  "id": "eec76144-9688-469f-8f30-16e8682e889b",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "outfit_dress": {
+  "id": "38ad62e2-abb4-4214-bd1d-78e2e602279d",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {
+   "walk": {
+    "east": 4,
+    "south": 4,
+    "north": 4
+   },
+   "sit": {
+    "south": 4
+   }
+  }
+ },
+ "outfit_hoodie": {
+  "id": "8453fa39-8e9e-473f-85a9-dd604cff8a68",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {
+   "walk": {
+    "north": 4,
+    "south": 4,
+    "east": 4
+   },
+   "sit": {
+    "south": 4
+   }
+  }
+ },
+ "outfit_shirt": {
+  "id": "4a9a7559-38b3-402e-90dd-2c853e217716",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {
+   "walk": {
+    "north": 4,
+    "east": 4,
+    "south": 4
+   },
+   "sit": {
+    "south": 4
+   }
+  }
+ },
+ "outfit_coat": {
+  "id": "8f804864-9801-402d-911d-428e2bd00d2d",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {
+   "walk": {
+    "north": 4,
+    "east": 4,
+    "south": 4
+   },
+   "sit": {
+    "south": 4
+   }
+  }
+ },
+ "outfit_xmas_jumper": {
+  "id": "5125cdcd-9e78-4aeb-9e3c-473878a056c4",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {
+   "walk": {
+    "east": 4,
+    "north": 4,
+    "south": 4
+   },
+   "sit": {
+    "south": 4
+   }
+  }
+ },
+ "hair_bob": {
+  "id": "da5190b4-bf48-43c0-9526-3a8ea7b8c80c",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_ponytail": {
+  "id": "199170dc-02f2-4c5d-985b-ff9e08a4b57f",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_bun": {
+  "id": "10118c26-e16b-44cf-9e3d-2dd898d447db",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_curly_short": {
+  "id": "125b8aa6-5edb-470e-a8e0-92805b72167b",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_afro": {
+  "id": "7324b80b-643e-47a1-85e1-1afeb4ee00ee",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_long_straight": {
+  "id": "e8e7b159-0dd7-460e-93da-148e591aa334",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_buzz": {
+  "id": "ba7ba539-0f6b-42e0-979a-67d30afa36ee",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_messy": {
+  "id": "73a1d811-893a-4ee2-9043-f449e0d408d9",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_pixie": {
+  "id": "2be7a8c9-e6f6-4f9e-a0d4-0f1a7a0d7733",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "hair_braids": {
+  "id": "9541dcb9-8dda-4caf-b1f4-7dd30a99e7e8",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "extra_glasses": {
+  "id": "c481ac1c-5609-4625-993d-f396872b4682",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "extra_beard": {
+  "id": "d4eb7de9-6682-4357-8941-0669415919a4",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "extra_beanie": {
+  "id": "35f7d11a-c982-4a63-b350-5cacd5d7148b",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ },
+ "extra_santa_hat": {
+  "id": "44b7e9f8-10f3-4624-a223-6f1f51609fde",
+  "size": {
+   "width": 52,
+   "height": 52
+  },
+  "animations": {}
+ }
+}
