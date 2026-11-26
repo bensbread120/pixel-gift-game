@@ -17,11 +17,13 @@ It's written in C++20 with [SDL3](https://libsdl.org), [SDL3_image](https://gith
 
 The touch buttons appear after the first touch and hide again when a key is pressed. Phones play best in landscape.
 
-**Testing shortcuts:** `1` toggles debug view (solid cells, the hero's collider, beat number). In debug view, `N` skips to the next part of the story and `F` turns on the autopilot (the hero follows the pet and taps through the text). The desktop build also takes `--start <label>` (`bedroom`, `living`, `village`, `stop1` … `stop6`, `field`, `ending`) and `--auto` on the command line, `--assets <dir>` to play a gift's assets (such as `orders/<id>/assets`) instead of the template's, and `--shot <file.png> [seconds]` saves a screenshot of the scene without the UI (after 1.5 s by default) and quits, which is handy for checking art changes. In the browser, `?start=<label>` and `?auto` do the same.
+**Testing shortcuts:** `1` toggles debug view (solid cells, the hero's collider, beat number). In debug view, `N` skips to the next part of the story and `F` turns on the autopilot (the hero follows the pet and taps through the text). The desktop build also takes `--start <label>` (`bedroom`, `living`, `village`, `stop1` … `stop6`, `field`, `ending`) and `--auto` on the command line, `--assets <dir>` to play a gift's assets (such as `orders/<id>/assets`) instead of the template's, and `--shot <file.png> [seconds]` saves a screenshot of the scene without the UI (after 1.5 s by default) and quits, which is handy for checking art changes. Screenshots step time at a fixed 60 Hz, so the same command always gives the same picture. In the browser, `?start=<label>` and `?auto` do the same.
+
+**Reload (desktop):** `R` or `F5` reads every file again (art, maps, story and words) and carries on from the same point. Desktop builds read the repo's `assets/` folder directly, so the loop is: edit, run the `tools/make_*.py` script for what you changed (see *Changing the story, art and maps*), and press `R` in the running game.
 
 ## Making a gift (an order, start to finish)
 
-One build of the game serves every gift. A gift is a folder of assets: the template's art recoloured, its memory cards, and `gift.txt` with its names and words. `tools/gift.py` makes that folder from an order and injects it into a copy of the web build.
+One build of the game serves every gift. A gift is a folder of assets: the template's art recoloured, its memory cards, `gift.txt` with its names and words, and `story.txt`, the story with its names filled in. `tools/gift.py` makes that folder from an order and injects it into a copy of the web build.
 
 1. **The buyer fills in the order form** at `/order/` on the site (`web/order/index.html`). It sends nothing: it makes a block of text that they paste into an Etsy message. Photos (for the *With photos* package) come attached to the same message.
 2. **Import it.** Save the message text to a file, then:
@@ -44,15 +46,15 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
 
 ## Project layout
 
-- **`sdl3-demo/`** holds the game source. The name is historical, from the demo the game grew out of.
-  - `story.h`: **the story template**: every line of dialogue, the things you can inspect, and the order it all happens in. `{hero}`, `{partner}` and `{pet}` are filled in at startup from `assets/gift.txt`, which also holds the title, dedication, memory captions, long message and final line.
+- **`sdl3-demo/`** holds the game source. The name is historical, from the demo the game grew out of. **The game has no content compiled in:** it reads everything from the gift's files at startup, so new sprites, tiles, props, maps and story lines never need it rebuilt.
+  - `story.h`: reads `assets/story.txt` (every beat of the story) and `assets/gift.txt` (the names, title, dedication, memory captions, long message and final line).
   - `sdl3-demo.cpp`: the game. It covers characters, the pet's guiding, the story director, drawing and input, and uses SDL's callback entry points so the same code runs natively and in the browser.
-  - `world.h`: map loading, tile choice, collision and the pet's route-finding. The map legend is at the top.
+  - `world.h`: reads the ground kinds, props, sprites and maps, and does tile choice, collision and the pet's route-finding. The map format is at the top.
   - `ui.h`: the dialogue box, memory cards, the paged message, and the title card.
   - `input.h`: keyboard/touch input and the on-screen touch controls.
-  - `art_gen.h`: tile indices and sprite list, **generated** by `tools/make_art.py`.
-- **`assets/`** holds the game's files, all generated: `tiles.png`, `sprites/`, `memories/`, `maps/`. The desktop build copies them next to the exe. The web build carries none: `tools/gift.py` injects a gift's own copy.
-- **`tools/`** has Python scripts that draw all the art and build the maps (see below).
+- **`content/stories/`** holds story templates. `picnic.txt` is the one every gift uses for now; its format is at the top.
+- **`assets/`** holds the game's files, all generated: `tiles.png`, `sprites/`, `memories/`, `maps/`, plus the files that describe them, `ground.txt` (how each map character is drawn and whether it blocks), `sprites.txt` (frame counts), `props.txt` (what maps can place) and `story.txt`. Desktop builds read this folder directly; the build also copies it next to the exe. The web build carries none: `tools/gift.py` injects a gift's own copy.
+- **`tools/`** has Python scripts that draw all the art, build the maps and fill in the story (see below).
 - **`art-src/photos/`** holds memory photos (`memory1.jpg` … `memory6.jpg`) for a gift. It **isn't committed**; missing photos get a drawn placeholder card.
 
 - **`art-src/sprites/`** holds hand-edited sprites that replace the drawn ones (see below).
@@ -63,7 +65,7 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
 
 ## Changing the story, art and maps
 
-**Words:** a gift's words are in its `gift.txt` (for an order, edit `order.json` and rebuild it). The dialogue everyone shares is in `sdl3-demo/story.h`. The built-in font is plain ASCII, so use straight quotes (`'`, `"`) and no emoji; `gift.py` cleans buyers' text.
+**Words:** a gift's words are in its `gift.txt` (for an order, edit `order.json` and rebuild it). The story everyone shares, every beat and line of dialogue, is the template `content/stories/picnic.txt`; `tools/make_story.py` fills in the placeholder gift's names into `assets/story.txt`, and `gift.py build` does the same for each order. Templates can use pronouns as well as names (`{partner.they}`, `{hero.their}`, ...), filled in from each person's choice. The built-in font is plain ASCII, so use straight quotes (`'`, `"`) and no emoji; `gift.py` cleans buyers' text.
 
 **Art and maps** are drawn by code, so they can be tweaked and regenerated at any time. The scripts need Python 3 and Pillow, installed into a local virtual environment once:
 
@@ -73,18 +75,20 @@ tools/.venv/Scripts/python -m pip install -r tools/requirements.txt     # Window
 # tools/.venv/bin/python -m pip install -r tools/requirements.txt       # Linux/macOS
 ```
 
-Then regenerate and rebuild:
+Then regenerate whichever part you changed, and press `R` in the running desktop game (no rebuild needed):
 
 ```bash
-tools/.venv/Scripts/python tools/make_art.py    # assets/tiles.png, sprites/, memories/ + sdl3-demo/art_gen.h
-tools/.venv/Scripts/python tools/make_maps.py   # assets/maps/*.txt
+tools/.venv/Scripts/python tools/make_art.py     # assets/tiles.png, sprites/, memories/, ground.txt, sprites.txt
+tools/.venv/Scripts/python tools/make_maps.py    # assets/maps/*.txt, props.txt
+tools/.venv/Scripts/python tools/make_story.py   # assets/story.txt
 ```
 
 - `tools/art_chars.py`: the hero, partner and pet, as text pixel grids where one character is one pixel. Change colours in the palettes at the top.
-- `tools/art_world.py`: ground tiles, props and landmarks.
+- `tools/art_world.py`: ground tiles, props and landmarks. `GROUND` says what each map character means (its tiles, whether it blocks, whether the pet prefers it), so a new kind of ground is a new tile group plus one line there.
 - `tools/make_art.py`: also turns `art-src/photos/memoryN.*` into the pixel-art memory cards, and draws a placeholder card for any memory without a photo. `CROPS` zooms in on a photo.
-- `tools/make_maps.py`: the bedroom and living room are drawn by hand as text grids. The village is laid out with helpers: clearings, the route with its grassy margins (how far the hero can stray), the stream, landmarks, and markers for the pet's stops.
-- **Hand-edited sprites** go in `art-src/sprites/`. A PNG there named after a sprite (for example `pet_sit.png`) is used in place of the drawn one, so re-running `make_art.py` never overwrites it. These files are at art resolution, half the in-game size, so one pixel is one art pixel; `make_art.py` scales them up 2x. To get a starting copy of the current art, run `tools/.venv/Scripts/python tools/make_art.py --export pet_sit hero_walk_down`. A strip's width must divide evenly into its frame count (listed in `sdl3-demo/art_gen.h`). Otherwise any size works: characters are drawn bottom-centred on their tile, so a taller or wider sprite just sticks out further. Keep `.aseprite` source files next to the PNGs if you like, since only the `.png` is read.
+- `tools/make_maps.py`: `PROPS` lists what maps can place (sprite, footprint, flags). The bedroom and living room are drawn by hand as text grids. The village is laid out with helpers: clearings, the route with its grassy margins (how far the hero can stray), the stream, landmarks, and markers for the pet's stops.
+- `tools/story.py`: fills in a story template's names and pronouns; used by `make_story.py` and `gift.py`.
+- **Hand-edited sprites** go in `art-src/sprites/`. A PNG there named after a sprite (for example `pet_sit.png`) is used in place of the drawn one, so re-running `make_art.py` never overwrites it. These files are at art resolution, half the in-game size, so one pixel is one art pixel; `make_art.py` scales them up 2x. To get a starting copy of the current art, run `tools/.venv/Scripts/python tools/make_art.py --export pet_sit hero_walk_down`. A strip's width must divide evenly into its frame count (listed in `assets/sprites.txt`). Otherwise any size works: characters are drawn bottom-centred on their tile, so a taller or wider sprite just sticks out further. Keep `.aseprite` source files next to the PNGs if you like, since only the `.png` is read.
 - `tools/preview.py`: draws a contact sheet of the sprites for checking, e.g. `tools/.venv/Scripts/python tools/preview.py make_art.preview_sprites sheet.png 4`, run from `tools/`.
 
 ## Native (desktop) build

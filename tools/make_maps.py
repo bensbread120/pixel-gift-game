@@ -1,17 +1,77 @@
-"""Build the game's maps into assets/maps/*.txt.
+"""Build the game's maps into assets/maps/*.txt, and assets/props.txt.
 
     tools/.venv/Scripts/python tools/make_maps.py
 
-Each map file has a ground layer and an objects layer of the same size.
-The legend is in sdl3-demo/world.h. The interiors are drawn by hand below;
-the village is laid out with a few helpers so the route, its grassy margins
-(Hero can wander a little) and the forest boundary stay consistent.
+The maps are drawn below as two grids of the same size: ground (one
+character per cell; GROUND in art_world.py says what each means) and objects
+(props and markers, from PROP_CHARS and MARKER_CHARS). The interiors are
+drawn by hand; the village is laid out with a few helpers so the route, its
+grassy margins (Hero can wander a little) and the forest boundary stay
+consistent. Each map file lists its flags, the ground, every prop by name
+(a tree on each forest cell) and the named markers; the game reads them at
+startup, so a new map or prop never needs the game rebuilt. The format is
+described in sdl3-demo/world.h.
 """
 import os
 import random
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'assets', 'maps')
+ASSETS = os.path.join(ROOT, 'assets')
+OUT = os.path.join(ASSETS, 'maps')
+
+# ---------------------------------------------------------------------------
+# Props: what maps can place. Written to assets/props.txt for the game.
+#   (name, sprite, width, height in tiles, flags)
+#   Flags: solid; flat (drawn on the ground, under characters); scenery (can't
+#   be looked at); anim <seconds per frame>; shadow <width, as a fraction of
+#   the footprint>; asleep <sprite> (shown while the hero sleeps in it);
+#   overlay <sprite> <dx> <dy> <seconds per frame> (drawn on top of everything)
+# ---------------------------------------------------------------------------
+PROPS = [
+    ('bed', 'bed', 1, 2, 'solid shadow 0.95 asleep bed_sleeping'),
+    ('bookshelf', 'bookshelf', 1, 1, 'solid shadow 1.0'),
+    ('plant', 'plant', 1, 1, 'solid shadow 0.8'),
+    ('sofa', 'sofa', 2, 1, 'solid shadow 1.0'),
+    ('table', 'table', 2, 1, 'solid shadow 0.95'),
+    ('cottage_red', 'cottage_red', 3, 2, 'solid shadow 1.08'),
+    ('cottage_blue', 'cottage_blue', 3, 2, 'solid shadow 1.08'),
+    ('cottage_green', 'cottage_green', 3, 2, 'solid shadow 1.08'),
+    ('fountain', 'fountain', 3, 2, 'solid anim 0.35 shadow 1.0'),
+    ('bigtree', 'bigtree', 2, 1, 'solid shadow 1.7'),
+    ('dragon', 'dragon', 4, 2, 'solid anim 1.1 shadow 1.0 overlay zzz 98 -6 0.8'),
+    ('stall', 'stall', 3, 2, 'solid shadow 1.04'),
+    ('picnic_mat', 'picnic_mat', 2, 2, 'flat'),
+    ('basket', 'basket', 1, 1, 'solid shadow 0.9'),
+    ('signpost', 'signpost', 1, 1, 'solid shadow 0.6'),
+    ('lamppost', 'lamppost', 1, 1, 'solid shadow 0.55'),
+    ('duck', 'duck', 1, 1, 'anim 0.7'),
+    ('possum', 'possum', 1, 1, 'solid anim 1.3 shadow 0.9'),
+    ('tree0', 'tree0', 1, 1, 'solid shadow 1.1 scenery'),
+    ('tree1', 'tree1', 1, 1, 'solid shadow 1.1 scenery'),
+    ('tree2', 'tree2', 1, 1, 'solid shadow 1.1 scenery'),
+]
+
+# The characters the object grids below use. A prop's character sits on the
+# top-left cell of its footprint.
+PROP_CHARS = {
+    'B': 'bed', 'K': 'bookshelf', 'p': 'plant', 'S': 'sofa', 'A': 'table',
+    'C': 'cottage_red', 'D': 'cottage_blue', 'G': 'cottage_green',
+    'F': 'fountain', 'Y': 'bigtree', 'R': 'dragon', 'M': 'stall',
+    'm': 'picnic_mat', 'k': 'basket', 'n': 'signpost', 'L': 'lamppost',
+    'd': 'duck', 'q': 'possum',
+}
+MARKER_CHARS = {
+    '@': 'hero', '&': 'pet', 'b': 'partner',
+    '1': 'stop1', '2': 'stop2', '3': 'stop3', '4': 'stop4', '5': 'stop5', '6': 'stop6',
+    '7': 'picnic',   # where the pet stops at the end, by the picnic mat
+}
+
+# Each map's flags (see sdl3-demo/world.h).
+FLAGS = {
+    'bedroom': ['background 16 12 18', 'hero_asleep', 'pet_facing left'],
+    'living': ['background 16 12 18'],
+    'village': ['outdoors', 'background 40 84 46', 'ambient bird'],
+}
 
 # ---------------------------------------------------------------------------
 # Interiors (ground, objects)
@@ -186,22 +246,58 @@ def village():
     return g.text(g.g), g.text(g.o)
 
 
+def tree_kind(c, r):
+    """Which tree stands on a forest cell: mostly leafy, some pines, the odd
+    one turning orange. A hash of the cell, so the forest never shuffles."""
+    h = ((c * 73856093) & 0xFFFFFFFF) ^ ((r * 19349663) & 0xFFFFFFFF)
+    mixed = ((h ^ (h >> 15)) * 2246822519) & 0xFFFFFFFF
+    mixed ^= mixed >> 13
+    return 'tree1' if h % 5 == 0 else 'tree2' if mixed % 7 == 0 else 'tree0'
+
+
 def write(name, layers):
     ground, objects = layers
     assert len(ground) == len(objects), name
     for a, b in zip(ground, objects):
         assert len(a) == len(b) == len(ground[0]), (name, a, b)
+    # props in reading order, a forest cell's tree first: characters standing
+    # on the same row are drawn in this order
+    props, markers = [], []
+    for r, (grow, orow) in enumerate(zip(ground, objects)):
+        for c, (g, o) in enumerate(zip(grow, orow)):
+            if g == 'T':
+                props.append((tree_kind(c, r), c, r))
+            if o in PROP_CHARS:
+                props.append((PROP_CHARS[o], c, r))
+            elif o in MARKER_CHARS:
+                markers.append((MARKER_CHARS[o], c, r))
+            elif o not in '. ':
+                raise SystemExit(f'{name}: no prop or marker for {o!r} at {c},{r}')
+    lines = [f'# {name} map -- written by tools/make_maps.py; the format is described in sdl3-demo/world.h']
+    lines += FLAGS.get(name, [])
+    lines += ['ground'] + ground
+    lines += ['props'] + [f'{p} {c} {r}' for p, c, r in props]
+    lines += ['markers'] + [f'{m} {c} {r}' for m, c, r in markers]
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, name + '.txt'), 'w', newline='\n') as f:
-        f.write(f'# {name} map -- generated by tools/make_maps.py, legend in sdl3-demo/world.h\n')
-        f.write('ground\n')
-        f.write('\n'.join(ground) + '\n')
-        f.write('objects\n')
-        f.write('\n'.join(objects) + '\n')
+        f.write('\n'.join(lines) + '\n')
+
+
+def write_props():
+    lines = [
+        '# Props: what maps can place. Written by tools/make_maps.py from PROPS: edit that instead.',
+        '#   prop <name> <sprite> <width> <height> [flags]',
+        '#   flags: solid, flat, scenery, anim <s per frame>, shadow <fraction of width>,',
+        '#          asleep <sprite>, overlay <sprite> <dx> <dy> <s per frame>',
+    ]
+    lines += [f'prop {name} {sprite} {w} {h} {flags}'.rstrip() for name, sprite, w, h, flags in PROPS]
+    with open(os.path.join(ASSETS, 'props.txt'), 'w', newline='\n') as f:
+        f.write('\n'.join(lines) + '\n')
 
 
 if __name__ == '__main__':
+    write_props()
     write('bedroom', BEDROOM)
     write('living', LIVING)
     write('village', village())
-    print('maps written to', OUT)
+    print('props and maps written to', ASSETS)

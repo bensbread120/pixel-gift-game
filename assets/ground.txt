@@ -1,0 +1,46 @@
+# Ground: how each map character is drawn from the tile atlas, and how it behaves.
+# Written by tools/make_art.py from GROUND in tools/art_world.py: edit that instead.
+#   atlas <image> <tiles per row>
+#   group <name> <first tile> <count>
+#   kind <char> <group> <fixed|random|auto> [solid] [road] [wall] [window] [joins <chars>] [anim <group>]
+atlas tiles.png 16
+group GRASS 0 4
+group FLOWERS 4 3
+group LONG_GRASS 7 3
+group WILDFLOWERS 10 3
+group PATH 13 16
+group WATER 29 16
+group WATER2 45 16
+group BRIDGE_H 61 1
+group BRIDGE_V 62 1
+group FENCE 63 16
+group HEDGE 79 16
+group ROCK 95 1
+group FLOWERBED 96 3
+group FLOOR 99 2
+group RUG 101 16
+group WALL 117 1
+group WALL_WINDOW 118 1
+group STAIRS_DOWN 119 1
+group STAIRS_UP 120 1
+group DOORMAT 121 1
+kind , GRASS random
+kind T GRASS random solid
+kind ; FLOWERS random
+kind l LONG_GRASS random
+kind w WILDFLOWERS random
+kind = PATH auto road joins =HI
+kind ~ WATER auto solid joins ~HI anim WATER2
+kind H BRIDGE_H fixed road
+kind I BRIDGE_V fixed road
+kind f FENCE auto solid
+kind h HEDGE auto solid
+kind o ROCK fixed solid
+kind * FLOWERBED random solid
+kind # WALL fixed solid wall
+kind W WALL_WINDOW fixed solid wall window
+kind . FLOOR random road
+kind r RUG auto road
+kind v STAIRS_DOWN fixed
+kind ^ STAIRS_UP fixed
+kind e DOORMAT fixed

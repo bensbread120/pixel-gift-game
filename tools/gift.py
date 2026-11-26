@@ -46,6 +46,7 @@ TOOLS = os.path.join(ROOT, 'tools')
 ORDERS = os.path.join(ROOT, 'orders')
 SITE = os.path.join(ROOT, 'site')
 TEMPLATE_ASSETS = os.path.join(ROOT, 'assets')
+STORY_TEMPLATE = os.path.join(ROOT, 'content', 'stories', 'picnic.txt')
 GAME_PAGE = os.path.join(ROOT, 'build-web', 'sdl3-demo', 'index.html')
 ORDER_FORM = os.path.join(ROOT, 'web', 'order', 'index.html')
 LANDING = os.path.join(ROOT, 'web', 'site-index.html')
@@ -257,8 +258,20 @@ def write_gift_txt(text, path):
         f.write('\n'.join(lines) + '\n')
 
 
+def write_story_txt(order, text, path):
+    """The story template with this gift's names and pronouns filled in."""
+    sys.path.insert(0, TOOLS)
+    import story
+    names = {role: text[role] for role in story.ROLES}
+    pronouns = {role: order.get(role, {}).get('pronouns') for role in story.ROLES}
+    with open(STORY_TEMPLATE, encoding='ascii') as f:
+        filled = story.expand(f.read(), names, pronouns)
+    with open(path, 'w', encoding='ascii', newline='\n') as f:
+        f.write(filled)
+
+
 def make_assets(order, text, folder):
-    """The template's assets, recoloured for this gift, with its memory cards and words."""
+    """The template's assets, recoloured for this gift, with its memory cards, words and story."""
     sys.path.insert(0, TOOLS)
     import art_chars
     import looks
@@ -271,8 +284,9 @@ def make_assets(order, text, folder):
     partner.setdefault('trousers', 'navy')
     art_chars.apply_looks(looks.person(order['hero'], 'player'), looks.person(partner, 'you'), looks.dog(order['pet']))
     photos = os.path.join(folder, 'photos')
-    make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}), header=False)
+    make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}))
     write_gift_txt(text, os.path.join(assets, 'gift.txt'))
+    write_story_txt(order, text, os.path.join(assets, 'story.txt'))
     have = [f for f in os.listdir(photos) if f.startswith('memory')] if os.path.isdir(photos) else []
     return assets, have
 

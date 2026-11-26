@@ -1,10 +1,10 @@
 // Pixel gift game: a personalised story you can play.
 //
-// The hero is woken by the pet, follows it out into the village past six
-// memories, and finds the partner waiting with a picnic. The story
-// itself -- every line and the order things happen -- lives in story.h,
-// filled in from each gift's assets/gift.txt;
-// maps are in assets/maps (tools/make_maps.py) and art in assets/ (tools/make_art.py).
+// The hero is woken by the pet, follows it out into the village past the
+// memories, and finds the partner waiting at the end. Everything a gift can
+// change is read from its files at startup -- the story (assets/story.txt),
+// the words (assets/gift.txt), the maps, ground, props and art -- so one build
+// serves every gift. See story.h and world.h; tools/gift.py makes the files.
 //
 // SDL drives the loop through SDL_AppInit/Event/Iterate/Quit so the same
 // code runs natively and in the browser.
@@ -57,6 +57,7 @@ struct Game
 {
 	SDLState state;
 	engine::TextureCache cache;
+	Content content;
 	SpriteBank sprites;
 	std::vector<SDL_Texture*> photos;
 	TouchControls touch;
@@ -70,7 +71,8 @@ struct Game
 	// Pet's walk to his next spot
 	std::vector<glm::ivec2> route;
 	size_t routeStep = 0;
-	char petTarget = 0;
+	std::string petTarget;
+	bool petGoExcited = false; // get excited on arriving (a stop)
 	bool petExcited = false; // "!" over his head at a stop
 	bool petWaiting = false; // stopped on the way, waiting for Hero to catch up
 
@@ -80,7 +82,7 @@ struct Game
 	bool mapLoaded = false;    // for Map/Ending beats: the switch has happened
 	float fade = 0;            // 0 = clear, 1 = black
 	std::string sayText;
-	const char* saySpeaker = nullptr;
+	std::string saySpeaker;
 	float sayShown = 0;
 	std::string inspectText;   // a "look at" message during free roam
 	float inspectShown = 0;
@@ -90,6 +92,7 @@ struct Game
 	bool finalCard = false;
 	float pageTime = 0;
 	bool ending = false;
+	glm::vec2 endFocus{ 0 };   // where the camera looks during the end scene
 
 	// input gathered this frame
 	bool action = false, tap = false, anyKey = false;
@@ -130,43 +133,49 @@ const char* dirName(Dir d)
 
 bool petArrived(const Game& g) { return g.routeStep >= g.route.size(); }
 
+// You can't walk through the partner.
+void blockPartner(Game& g)
+{
+	if (!g.partnerHere) return;
+	glm::ivec2 b = g.map.marker("partner");
+	if (g.map.inside(b.x, b.y)) g.map.solid[b.y * g.map.cols + b.x] = 1;
+}
+
 void loadMap(Game& g, const std::string& name)
 {
-	g.map.load(name, g.sprites);
+	g.map.load(name, g.sprites, g.content);
 	g.hero = Actor{};
 	g.hero.prefix = "hero";
-	g.hero.pos = cellPos(g.map.marker('@'));
-	g.heroInBed = name == "bedroom";
+	g.hero.pos = cellPos(g.map.marker("hero"));
+	g.heroInBed = g.map.heroAsleep;
 	g.hero.visible = !g.heroInBed;
 
 	g.pet = Actor{};
 	g.pet.prefix = "pet";
-	g.pet.visible = g.map.markers.count('&') > 0;
-	g.pet.pos = cellPos(g.map.marker('&'));
-	g.pet.facing = name == "bedroom" ? Dir::Left : Dir::Down;
+	g.pet.visible = g.map.hasMarker("pet");
+	if (g.pet.visible) g.pet.pos = cellPos(g.map.marker("pet"));
+	g.pet.facing = g.map.petFacing;
 	g.route.clear();
 	g.routeStep = 0;
-	g.petTarget = 0;
+	g.petTarget.clear();
+	g.petGoExcited = false;
 	g.petExcited = false;
 	g.petWaiting = false;
 
-	g.partnerHere = g.map.markers.count('b') > 0;
+	g.partnerHere = g.map.hasMarker("partner");
 	g.partner = Actor{};
 	g.partner.prefix = "partner";
 	g.partner.pose = "partner_sit";
 	g.partner.visible = g.partnerHere;
-	if (g.partnerHere)
-	{
-		glm::ivec2 b = g.map.marker('b');
-		g.partner.pos = cellPos(b);
-		g.map.solid[b.y * g.map.cols + b.x] = 1; // you can't walk through Partner
-	}
+	if (g.partnerHere) g.partner.pos = cellPos(g.map.marker("partner"));
+	blockPartner(g);
 	g.ending = false;
 }
 
-void petGo(Game& g, char marker)
+void petGo(Game& g, const std::string& marker, bool excited)
 {
 	g.petTarget = marker;
+	g.petGoExcited = excited;
 	g.route = g.map.route(g.pet.cell(), g.map.marker(marker));
 	g.routeStep = 0;
 	g.pet.pose.clear();
@@ -181,9 +190,9 @@ const char* inspectTarget(const Game& g)
 		+ dirVector(g.hero.facing) * 18.0f;
 	glm::ivec2 c(glm::floor(probe / static_cast<float>(TILE)));
 	const Prop* p = g.map.propAt(c.x, c.y);
-	char what = p ? p->def->ch : g.map.groundAt(c.x, c.y);
+	std::string what = p ? p->def->name : std::string(1, g.map.groundAt(c.x, c.y));
 	for (const story::Inspect& in : story::INSPECTS)
-		if (g.map.name == in.map && in.what == what) return in.text;
+		if (g.map.name == in.map && in.what == what) return in.text.c_str();
 	return nullptr;
 }
 
@@ -206,19 +215,19 @@ void startBeat(Game& g)
 	g.beatTime = 0;
 	g.mapLoaded = false;
 	const Beat& b = currentBeat(g);
-	SDL_Log("beat %d: op %d %s %s %c", static_cast<int>(g.beat), static_cast<int>(b.op), b.a ? b.a : "", b.b ? b.b : "", b.m ? b.m : ' ');
+	SDL_Log("beat %d: op %d %s %s", static_cast<int>(g.beat), static_cast<int>(b.op), b.a.c_str(), b.text.c_str());
 	switch (b.op)
 	{
 		case Op::Title:
-			// the village makes a pretty backdrop for the title
-			loadMap(g, "village");
+			// a map (the village) makes a pretty backdrop for the title
+			loadMap(g, b.a);
 			g.pet.pose = "pet_sit";
 			break;
 		case Op::Say:
-			g.saySpeaker = b.a;
-			g.sayText = b.b ? b.b : "";
+			g.saySpeaker = story::speakerName(b.a);
+			g.sayText = b.text;
 			g.sayShown = 0;
-			if (b.a && story::PET_NAME == b.a)
+			if (b.a == "pet")
 			{
 				g.petExcited = false;
 				if (petArrived(g) && g.pet.pose.empty())
@@ -228,11 +237,11 @@ void startBeat(Game& g)
 		case Op::Wake:
 			g.heroInBed = false;
 			g.hero.visible = true;
-			g.hero.facing = Dir::Right;
+			g.hero.facing = b.dir;
 			nextBeat(g);
 			break;
 		case Op::PetGo:
-			petGo(g, b.m);
+			petGo(g, b.a, b.excited);
 			nextBeat(g);
 			break;
 		case Op::Label:
@@ -264,15 +273,15 @@ void jumpTo(Game& g, const std::string& label)
 	for (size_t i = 0; i < story::BEATS.size(); i++)
 		if (story::BEATS[i].op == Op::Label && label == story::BEATS[i].a) target = i;
 	if (!target) return;
-	std::string mapName = "village";
-	char lastSpot = 0;
+	std::string mapName, lastSpot;
 	for (size_t i = 0; i < target; i++)
 	{
-		if (story::BEATS[i].op == Op::Map) mapName = story::BEATS[i].a;
-		if (story::BEATS[i].op == Op::PetGo) lastSpot = story::BEATS[i].m;
+		const Beat& b = story::BEATS[i];
+		if (b.op == Op::Title || b.op == Op::Map) mapName = b.a;
+		if (b.op == Op::PetGo) lastSpot = b.a;
 	}
 	loadMap(g, mapName);
-	if (lastSpot && g.map.markers.count(lastSpot))
+	if (!lastSpot.empty() && g.map.hasMarker(lastSpot))
 	{
 		g.pet.pos = cellPos(g.map.marker(lastSpot));
 		g.hero.pos = g.pet.pos + glm::vec2(-TILE, 0);
@@ -294,8 +303,13 @@ glm::vec2 autopilot(Game& g, float dt)
 	glm::vec2 target;
 	if (!petArrived(g) && g.routeStep >= 2) target = cellPos(g.route[g.routeStep - 2]);
 	else if (!petArrived(g)) target = g.hero.pos;
-	else if (b.op == Op::WaitNear && b.m == 'b') target = cellPos(g.map.marker('b') + glm::ivec2(-1, 0));
-	else target = cellPos(g.map.marker(b.m));
+	else if (b.op == Op::WaitNear)
+	{
+		glm::ivec2 spot = g.map.marker(b.a);
+		if (g.map.isSolid(spot.x, spot.y)) spot.x -= 1; // someone's there (the partner): stop beside them
+		target = cellPos(spot);
+	}
+	else target = cellPos(g.map.marker(std::string(1, b.kind)));
 	glm::vec2 to = target - g.hero.pos;
 	if (glm::length(to) < 3) { g.stuckTimer = 0; return glm::vec2(0); }
 	g.stuckTimer += dt;
@@ -346,9 +360,8 @@ void updatePet(Game& g, float dt)
 	{
 		// Waiting has two thresholds, so he doesn't flick between walking and
 		// stopping every frame while she trails right at the edge of one.
-		bool outdoors = g.map.name == "village";
 		float gap = glm::length(g.hero.centre() - s.centre());
-		if (!outdoors || gap < PET_RESUME_DISTANCE) g.petWaiting = false;
+		if (!g.map.outdoors || gap < PET_RESUME_DISTANCE) g.petWaiting = false;
 		else if (gap > PET_WAIT_DISTANCE) g.petWaiting = true;
 		if (g.petWaiting)
 		{
@@ -377,7 +390,7 @@ void updatePet(Game& g, float dt)
 			{
 				// made it: sit, and get excited about whatever's here
 				s.pose = "pet_sit";
-				g.petExcited = g.petTarget >= '1' && g.petTarget <= '6';
+				g.petExcited = g.petGoExcited;
 			}
 		}
 	}
@@ -402,7 +415,7 @@ void update(Game& g, float dt)
 	switch (b.op)
 	{
 		case Op::Title:
-			g.cam = cellPos(g.map.marker('1')) + glm::vec2(0, -TILE);
+			g.cam = cellPos(g.map.marker(b.b)) + glm::vec2(0, -TILE);
 			if (g.beatTime > 0.3f && (press || g.anyKey)) nextBeat(g);
 			break;
 
@@ -441,8 +454,8 @@ void update(Game& g, float dt)
 
 		case Op::WaitNear:
 		{
-			glm::vec2 spot = cellPos(g.map.marker(b.m)) + glm::vec2(TILE / 2.0f);
-			float radius = (b.m == 'b' ? 2.6f : 2.3f) * TILE;
+			glm::vec2 spot = cellPos(g.map.marker(b.a)) + glm::vec2(TILE / 2.0f);
+			float radius = b.radius * TILE;
 			if (glm::length(g.hero.centre() - spot) < radius && petArrived(g))
 			{
 				g.hero.moving = false;
@@ -454,7 +467,7 @@ void update(Game& g, float dt)
 		case Op::WaitOn:
 		{
 			glm::ivec2 c = g.hero.cell();
-			if (g.map.groundAt(c.x, c.y) == b.m) nextBeat(g);
+			if (g.map.groundAt(c.x, c.y) == b.kind) nextBeat(g);
 			break;
 		}
 
@@ -473,18 +486,23 @@ void update(Game& g, float dt)
 			{
 				if (!g.mapLoaded)
 				{
-					// everyone lies down on the picnic mat to watch the birds
+					// everyone takes their pose around the prop (lying on the
+					// picnic mat to watch the birds), and the camera centres on it
 					g.mapLoaded = true;
 					g.ending = true;
-					glm::vec2 mat{ 0 };
+					glm::vec2 at{ 0 };
 					for (const Prop& p : g.map.props)
-						if (p.def->ch == 'm') mat = cellPos(p.cell);
-					g.hero.pose = "hero_lying";
-					g.hero.pos = mat + glm::vec2(-6, 2);
-					g.pet.pose = "pet_lying";
-					g.pet.pos = mat + glm::vec2(16, 22);
-					g.partner.pose = "partner_lying";
-					g.partner.pos = mat + glm::vec2(36, 2);
+						if (p.def->name == b.a)
+						{
+							at = cellPos(p.cell);
+							g.endFocus = at + glm::vec2(p.def->fw, p.def->fh) * (TILE / 2.0f);
+						}
+					Actor* actors[3] = { &g.hero, &g.pet, &g.partner };
+					for (int k = 0; k < 3; k++)
+					{
+						actors[k]->pose = b.poses[k].sprite;
+						actors[k]->pos = at + b.poses[k].offset;
+					}
 					g.petExcited = false;
 				}
 				g.fade = std::max(0.0f, 1 - (g.beatTime - out) / out);
@@ -558,13 +576,9 @@ void update(Game& g, float dt)
 	updatePet(g, dt);
 	if (!g.ending) g.partner.animTime += dt;
 
-	// camera follows Hero (or the picnic, at the end), kept inside the map
+	// camera follows Hero (or the end scene), kept inside the map
 	if (currentBeat(g).op != Op::Title)
-	{
-		glm::vec2 focus = g.hero.centre();
-		if (g.ending) focus = g.partner.pos + glm::vec2(-4, 30);
-		g.cam = focus;
-	}
+		g.cam = g.ending ? g.endFocus : g.hero.centre();
 	glm::vec2 view(LOGICAL_W, LOGICAL_H);
 	glm::vec2 c = g.cam - view / 2.0f;
 	for (int a = 0; a < 2; a++)
@@ -612,11 +626,11 @@ void drawRoomDepth(const Game& g, SDL_Renderer* r, glm::vec2 origin)
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	for (int c = 0; c < m.cols; c++)
 	{
-		char top = m.groundAt(c, 0);
-		if (top != '#' && top != 'W') continue;
+		const GroundKind& top = g.content.kind(m.groundAt(c, 0));
+		if (!top.wall) continue;
 		fill(c * TILE, TILE, TILE, 4, { 30, 16, 30, 90 });
 		fill(c * TILE, TILE + 4, TILE, 4, { 30, 16, 30, 45 });
-		if (top == 'W')
+		if (top.window)
 		{
 			// a slanted pool of light, falling down and to the right
 			for (float y = 0; y < TILE * 2.5f; y += 2)
@@ -663,7 +677,7 @@ void drawActor(const Game& g, const Actor& a, std::vector<Drawable>& out)
 	if (!a.pose.empty())
 	{
 		s = &g.sprites.get(a.pose);
-		frame = static_cast<int>(g.time * (a.pose == "partner_sit" ? 1.2f : 2.5f));
+		frame = static_cast<int>(g.time * s->fps);
 	}
 	else
 	{
@@ -699,13 +713,14 @@ void render(Game& g)
 			int i = y * g.map.cols + x;
 			int t = waterFrame ? g.map.tileB[i] : g.map.tileA[i];
 			if (t < 0) continue;
-			SDL_FRect src{ static_cast<float>((t % art::ATLAS_COLS) * TILE), static_cast<float>((t / art::ATLAS_COLS) * TILE), TILE, TILE };
+			int cols = g.content.atlasCols;
+			SDL_FRect src{ static_cast<float>((t % cols) * TILE), static_cast<float>((t / cols) * TILE), TILE, TILE };
 			SDL_FRect dst{ x * TILE - origin.x, y * TILE - origin.y, TILE, TILE };
 			SDL_RenderTexture(r, g.sprites.tiles, &src, &dst);
 		}
 	}
 
-	if (g.map.name != "village") drawRoomDepth(g, r, origin);
+	if (!g.map.outdoors) drawRoomDepth(g, r, origin);
 
 	// drop shadows, flat on the ground under everything standing on it
 	for (const Prop& p : g.map.props)
@@ -724,17 +739,17 @@ void render(Game& g)
 
 	// props and characters, back to front
 	std::vector<Drawable> list;
-	const Prop* dragon = nullptr;
+	std::vector<const Prop*> overlays;
 	for (const Prop& p : g.map.props)
 	{
 		const Sprite* s = p.sprite;
-		if (p.def->ch == 'B' && g.heroInBed) s = &g.sprites.get("bed_sleeping");
+		if (g.heroInBed && !p.def->asleep.empty()) s = &g.sprites.get(p.def->asleep);
 		glm::vec2 pos = p.imagePos();
 		if (!onScreen(pos, { s->fw, s->fh })) continue;
 		int frame = p.def->frameTime > 0 ? static_cast<int>((g.time + p.phase * 3) / p.def->frameTime) : 0;
 		float sortY = p.def->flat ? -1e9f : p.sortY();
 		list.push_back({ sortY, s, pos, frame });
-		if (p.def->ch == 'R') dragon = &p;
+		if (!p.def->overlay.empty()) overlays.push_back(&p);
 	}
 	drawActor(g, g.partner, list);
 	drawActor(g, g.hero, list);
@@ -743,20 +758,21 @@ void render(Game& g)
 	for (const Drawable& d : list)
 		d.sprite->draw(r, d.pos.x - origin.x, d.pos.y - origin.y, d.frame);
 
-	// little extras on top: the dragon's snores, Pet's "!", the birds
-	if (dragon)
+	// little extras on top: props' overlays (the dragon's snores), Pet's "!", the birds
+	for (const Prop* p : overlays)
 	{
-		glm::vec2 p = dragon->imagePos() + glm::vec2(98, -6);
-		g.sprites.get("zzz").draw(r, p.x - origin.x, p.y - origin.y, static_cast<int>(g.time / 0.8f));
+		glm::vec2 at = p->imagePos() + p->def->overlayOffset;
+		int frame = p->def->overlayFrameTime > 0 ? static_cast<int>(g.time / p->def->overlayFrameTime) : 0;
+		g.sprites.get(p->def->overlay).draw(r, at.x - origin.x, at.y - origin.y, frame);
 	}
 	if (g.petExcited && g.pet.visible)
 	{
 		float bob = std::sin(g.time * 8) > 0 ? -2.0f : 0.0f;
 		g.sprites.get("bubble").draw(r, g.pet.pos.x + 6 - origin.x, g.pet.pos.y - 26 + bob - origin.y, 0);
 	}
-	if (g.partnerHere)
+	if (g.partnerHere && !g.map.ambient.empty())
 	{
-		const Sprite& bird = g.sprites.get("bird");
+		const Sprite& bird = g.sprites.get(g.map.ambient);
 		for (int i = 0; i < 4; i++)
 		{
 			float span = 26.0f * TILE;
@@ -822,14 +838,15 @@ void render(Game& g)
 		case Op::Caption:
 		{
 			float a = std::min(1.0f, std::min(g.beatTime / 0.3f, (2.4f - g.beatTime) / 0.3f));
-			ui::caption(f, b.a, std::max(0.0f, a));
+			ui::caption(f, b.text, std::max(0.0f, a));
 			break;
 		}
 		case Op::Say:
-			ui::dialogue(f, g.saySpeaker, g.sayText, static_cast<size_t>(g.sayShown), g.time);
+			ui::dialogue(f, g.saySpeaker.c_str(), g.sayText, static_cast<size_t>(g.sayShown), g.time);
 			break;
 		case Op::Memory:
 		{
+			if (b.n >= static_cast<int>(story::MEMORIES.size())) break;
 			const story::Memory& m = story::MEMORIES[b.n];
 			SDL_Texture* photo = b.n < static_cast<int>(g.photos.size()) ? g.photos[b.n] : nullptr;
 			ui::memoryCard(f, photo, m.title.c_str(), m.caption.c_str(), std::min(1.0f, g.beatTime / 0.3f), g.time);
@@ -877,6 +894,53 @@ void render(Game& g)
 }
 
 // ---------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------
+// The memory cards' pictures, in story order.
+void loadPhotos(Game& g)
+{
+	g.photos.clear();
+	for (const story::Memory& m : story::MEMORIES)
+		g.photos.push_back(g.cache.load(g.state.renderer, "memories/" + m.image + ".png"));
+}
+
+#ifndef __EMSCRIPTEN__
+// Desktop, R or F5: read every file again (art, maps, story, words) and carry
+// on from the same point, so changes show up without restarting. Regenerate
+// them with the tools/make_*.py scripts first: desktop builds read the repo's
+// assets/ folder directly (see SDL_AppInit).
+void reloadAssets(Game& g)
+{
+	SDL_Log("reloading %s", engine::assetDir().c_str());
+	Actor hero = g.hero, pet = g.pet, partner = g.partner;
+	bool partnerHere = g.partnerHere, inBed = g.heroInBed, ending = g.ending;
+	std::string mapName = g.map.name;
+	g.cache.unload();
+	g.content.load();
+	story::load();
+	g.sprites.load(g.state.renderer, g.cache, g.content);
+	loadPhotos(g);
+	g.map.load(mapName, g.sprites, g.content);
+	g.hero = hero;
+	g.pet = pet;
+	g.partner = partner;
+	g.partnerHere = partnerHere;
+	g.heroInBed = inBed;
+	g.ending = ending;
+	blockPartner(g);
+	if (g.beat >= story::BEATS.size()) g.beat = 0;
+	const Beat& b = currentBeat(g);
+	if (b.op == Op::Say)
+	{
+		g.saySpeaker = story::speakerName(b.a);
+		g.sayText = b.text;
+	}
+	g.inspectText.clear();
+	g.messageReady = false;
+}
+#endif
+
+// ---------------------------------------------------------------------------
 // SDL callbacks
 // ---------------------------------------------------------------------------
 SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
@@ -891,24 +955,31 @@ SDL_AppResult SDL_AppInit(void** appstate, int argc, char* argv[])
 	// desktop mouse clicks shouldn't pop up the touch controls
 	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 
-	// --assets <dir> plays a gift's assets instead of the ones next to the exe,
+	// --assets <dir> plays a gift's assets instead of the template's,
 	// e.g. --assets orders/<id>/assets (to check an order before delivering it)
+	bool assetsGiven = false;
 	for (int i = 1; i + 1 < argc; i++)
 		if (std::strcmp(argv[i], "--assets") == 0)
 		{
 			std::string dir = argv[i + 1];
 			if (!dir.empty() && dir.back() != '/' && dir.back() != '\\') dir += '/';
 			engine::assetDir() = dir;
+			assetsGiven = true;
 		}
+#ifdef GIFT_SOURCE_ASSETS
+	// Desktop builds made from the repo read its assets/ folder directly, so
+	// whatever tools/make_*.py regenerate shows up with the reload key (R).
+	if (!assetsGiven && SDL_GetPathInfo(GIFT_SOURCE_ASSETS, nullptr)) engine::assetDir() = GIFT_SOURCE_ASSETS;
+#endif
+	g->content.load();
 	story::load();
 
 	if (!engine::initialise(g->state, story::TITLE.c_str())) {
 		return SDL_APP_FAILURE;
 	}
 
-	g->sprites.load(g->state.renderer, g->cache);
-	for (const story::Memory& m : story::MEMORIES)
-		g->photos.push_back(g->cache.load(g->state.renderer, "memories/" + m.image + ".png"));
+	g->sprites.load(g->state.renderer, g->cache, g->content);
+	loadPhotos(*g);
 
 	resetStory(*g);
 	// --start <label> jumps into the story, e.g. --start stop3 (for testing)
@@ -976,6 +1047,11 @@ SDL_AppResult SDL_AppEvent(void* appstate, SDL_Event* event)
 							if (story::BEATS[i].op == Op::Label) { jumpTo(g, story::BEATS[i].a); break; }
 					}
 					break;
+#ifndef __EMSCRIPTEN__
+				case SDL_SCANCODE_R: case SDL_SCANCODE_F5:
+					reloadAssets(g);
+					break;
+#endif
 				default:
 					break;
 			}
@@ -1009,6 +1085,9 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 	uint64_t now = SDL_GetTicksNS();
 	float dt = std::min((now - g.prevTicks) / 1e9f, MAX_DELTA_TIME);
 	g.prevTicks = now;
+	// screenshots step time at a fixed 60 Hz, so the same command always
+	// gives the same picture (birds, water and props all move with time)
+	if (!g.shotPath.empty()) dt = 1.0f / 60.0f;
 
 	int w = 0, h = 0;
 	SDL_GetRenderOutputSize(g.state.renderer, &w, &h);

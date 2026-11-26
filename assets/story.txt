@@ -1,0 +1,68 @@
+# Written by tools/gift.py (or tools/make_story.py) from a story template
+# in content/stories/: edit that and rebuild instead.
+title village stop1
+label bedroom
+map bedroom
+caption | 6:00 am
+say pet | Alex! Alex!! Wake up!
+say pet | Quick, quick, you HAVE to come outside!
+say pet | No time to explain. I'll explain outside. Probably.
+wake right
+pet_go v
+wait_on v
+label living
+map living
+say pet | This way! Come ON!
+wait_on e
+label village
+map village
+say pet | Okay! Sam's waiting for you somewhere.
+say pet | Don't worry, I know EXACTLY where. Follow me!
+label stop1
+pet_go stop1 excited
+wait_near stop1
+say pet | Ooh, WATER. Hang on, I need a drink.
+memory 1
+say pet | Right! Sam. Yes. This way!
+label stop2
+pet_go stop2 excited
+wait_near stop2
+say pet | This tree smells like EVERY dog in the village.
+memory 2
+say pet | Okay, okay, I'm focused now.
+label stop3
+pet_go stop3 excited
+wait_near stop3
+say pet | Shh... it's sleeping. I think we could be friends.
+memory 3
+say pet | Fine. Let's go before it wakes up.
+label stop4
+pet_go stop4 excited
+wait_near stop4
+say pet | DUCKS.
+memory 4
+say pet | They didn't want to be friends. Onwards!
+label stop5
+pet_go stop5 excited
+wait_near stop5
+say pet | Do you smell that? Sausages. I'm sure of it.
+memory 5
+say pet | No sausages. Tragic. This way.
+label stop6
+pet_go stop6 excited
+wait_near stop6
+say pet | I thought I saw a possum!
+memory 6
+say pet | Sam's just past here. I PROMISE.
+label field
+pet_go picnic
+wait_near partner 2.6
+say pet | See? Told you I knew the way. Totally planned all that.
+say partner | There you are. Did Biscuit take the scenic route?
+say partner | I'm so glad you could both make it. You're just in time.
+label ending
+ending picnic_mat hero_lying -6 2 pet_lying 16 22 partner_lying 36 2
+message
+inspect bedroom bed | Still warm. Five more minutes...? Biscuit says no.
+inspect bedroom W | The sun's up and it's a lovely day.
+inspect bedroom bookshelf | A whole shelf of well-loved books.

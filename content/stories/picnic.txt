@@ -1,0 +1,114 @@
+# The picnic story: the pet wakes the hero and leads them through the village,
+# past the memories, to the partner waiting with a picnic.
+#
+# This is a template, the same for every gift. tools/gift.py fills in each
+# gift's names and pronouns and writes the result to the gift's
+# assets/story.txt, which the game reads (tools/make_story.py does the same for
+# the placeholder gift in assets/). One beat per line:
+#
+#   title <map> <marker>             title screen over a map, looking at a marker
+#   label <name>                     a point to jump to while testing (--start <name>)
+#   map <name>                       fade to another map
+#   caption | <text>                 a line of text at the top for a moment
+#   say <who> | <text>               dialogue; who is hero, partner, pet, or any other name
+#   wake <direction>                 the hero gets out of bed, facing that way
+#   pet_go <marker> [excited]        the pet walks to a marker ("excited": a ! when it arrives)
+#   wait_near <marker> [tiles]       free roam until the hero is that close (default 2.3)
+#   wait_on <ground>                 free roam until the hero steps on that ground (v stairs, e doormat)
+#   memory <n>                       memory card n: memory<n>.png, words from gift.txt
+#   ending <prop> <pose> <dx> <dy> <pose> <dx> <dy> <pose> <dx> <dy>
+#                                    the end scene: the hero's, pet's and partner's pose
+#                                    sprites, placed this far from the prop's top-left
+#   message                          the long message, then the final card
+#   inspect <map> <thing> | <text>   what looking at a prop (by name) or ground
+#                                    (by its character) says
+#
+# In text, {hero}, {partner} and {pet} are the names. Pronouns follow each
+# gift's choices (or the name, if none): {hero.they}, {hero.them},
+# {hero.their}, {hero.theirs}, {hero.themself}, capitalised as {hero.They},
+# and verbs that agree with them: {hero.is}, {hero.was}, {hero.has},
+# {hero.does}, and endings like walk{hero.s} or go{hero.es}. Plain ASCII only:
+# straight quotes, no emoji.
+
+title village stop1
+
+# --- Scene 1: the bedroom, then downstairs ------------------------------------
+label bedroom
+map bedroom
+caption | 6:00 am
+say pet | {hero}! {hero}!! Wake up!
+say pet | Quick, quick, you HAVE to come outside!
+say pet | No time to explain. I'll explain outside. Probably.
+wake right
+pet_go v
+wait_on v
+label living
+map living
+say pet | This way! Come ON!
+wait_on e
+
+# --- Scene 2: the village -----------------------------------------------------
+label village
+map village
+say pet | Okay! {partner}'s waiting for you somewhere.
+say pet | Don't worry, I know EXACTLY where. Follow me!
+
+label stop1
+pet_go stop1 excited
+wait_near stop1
+say pet | Ooh, WATER. Hang on, I need a drink.
+memory 1
+say pet | Right! {partner}. Yes. This way!
+
+label stop2
+pet_go stop2 excited
+wait_near stop2
+say pet | This tree smells like EVERY dog in the village.
+memory 2
+say pet | Okay, okay, I'm focused now.
+
+label stop3
+pet_go stop3 excited
+wait_near stop3
+say pet | Shh... it's sleeping. I think we could be friends.
+memory 3
+say pet | Fine. Let's go before it wakes up.
+
+label stop4
+pet_go stop4 excited
+wait_near stop4
+say pet | DUCKS.
+memory 4
+say pet | They didn't want to be friends. Onwards!
+
+label stop5
+pet_go stop5 excited
+wait_near stop5
+say pet | Do you smell that? Sausages. I'm sure of it.
+memory 5
+say pet | No sausages. Tragic. This way.
+
+label stop6
+pet_go stop6 excited
+wait_near stop6
+say pet | I thought I saw a possum!
+memory 6
+say pet | {partner}'s just past here. I PROMISE.
+
+# --- Scene 3: the field -------------------------------------------------------
+label field
+pet_go picnic
+wait_near partner 2.6
+say pet | See? Told you I knew the way. Totally planned all that.
+say partner | There you are. Did {pet} take the scenic route?
+say partner | I'm so glad you could both make it. You're just in time.
+
+# --- Scene 4: the picnic ending -----------------------------------------------
+label ending
+ending picnic_mat hero_lying -6 2 pet_lying 16 22 partner_lying 36 2
+message
+
+# --- Things to look at --------------------------------------------------------
+inspect bedroom bed | Still warm. Five more minutes...? {pet} says no.
+inspect bedroom W | The sun's up and it's a lovely day.
+inspect bedroom bookshelf | A whole shelf of well-loved books.

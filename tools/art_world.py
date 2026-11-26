@@ -432,6 +432,40 @@ def tile_groups():
     ]
 
 
+# What each ground character in a map means: its tile group, how a tile is
+# chosen, and flags. make_art.py writes this to assets/ground.txt, which the
+# game reads, so a new kind of ground needs no change to the game.
+#   fixed: the group's only tile; random: any of its tiles, picked per cell;
+#   auto: an autotile, picked from the group's 16 by which neighbours match.
+#   Flags: solid; road (the pet prefers it); wall / window (indoor light and
+#   shade); joins <chars> (auto: neighbours that count as the same, if not
+#   just itself); anim <group> (a second animation frame from that group).
+GROUND = [
+    # outdoors
+    (',', 'GRASS', 'random', ''),
+    ('T', 'GRASS', 'random', 'solid'),        # forest: make_maps.py puts a tree on each
+    (';', 'FLOWERS', 'random', ''),
+    ('l', 'LONG_GRASS', 'random', ''),
+    ('w', 'WILDFLOWERS', 'random', ''),
+    ('=', 'PATH', 'auto', 'road joins =HI'),
+    ('~', 'WATER', 'auto', 'solid joins ~HI anim WATER2'),
+    ('H', 'BRIDGE_H', 'fixed', 'road'),
+    ('I', 'BRIDGE_V', 'fixed', 'road'),
+    ('f', 'FENCE', 'auto', 'solid'),
+    ('h', 'HEDGE', 'auto', 'solid'),
+    ('o', 'ROCK', 'fixed', 'solid'),
+    ('*', 'FLOWERBED', 'random', 'solid'),
+    # indoors
+    ('#', 'WALL', 'fixed', 'solid wall'),
+    ('W', 'WALL_WINDOW', 'fixed', 'solid wall window'),
+    ('.', 'FLOOR', 'random', 'road'),
+    ('r', 'RUG', 'auto', 'road'),
+    ('v', 'STAIRS_DOWN', 'fixed', ''),
+    ('^', 'STAIRS_UP', 'fixed', ''),
+    ('e', 'DOORMAT', 'fixed', ''),
+]
+
+
 # ---------------------------------------------------------------------------
 # Props (drawn standing on the ground, bottom-aligned to their footprint)
 # ---------------------------------------------------------------------------
