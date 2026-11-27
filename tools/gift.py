@@ -396,12 +396,14 @@ def make_card(order, text, assets, path):
     centred(220, f'A little game for {text["hero"]}', 46)
 
     # the characters, first frame of each sprite, scaled up crisply
-    def frame(name, frames):
+    with open(os.path.join(assets, 'sprites.txt')) as f:
+        counts = {w[0]: int(w[1]) for w in (line.split() for line in f) if len(w) >= 2 and not w[0].startswith('#')}
+    def frame(name):
         img = Image.open(os.path.join(assets, 'sprites', name + '.png')).convert('RGBA')
-        fw = img.width // frames
+        fw = img.width // counts.get(name, 1)
         img = img.crop((0, 0, fw, img.height))
         return img.resize((img.width * 6, img.height * 6), Image.NEAREST)
-    people = [frame('hero_walk_down', 4), frame('pet_sit', 2), frame('partner_sit', 4)]
+    people = [frame('hero_walk_down'), frame('pet_sit'), frame('partner_sit')]
     gap = 40
     total = sum(p.width for p in people) + gap * 2
     x, base = (W - total) // 2, 640

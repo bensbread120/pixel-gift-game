@@ -2,10 +2,10 @@
 the little extras (the pet's "!", the dragon's snores, the heart, the birds).
 
 Most are PixelLab map objects (art-src/pixellab/objects/, see
-fetch_pixellab.py), cropped to their drawing. Where the game wants two frames
-(the fountain, the sleeping dragon, the ducks, the possum), the second frame
-is made here from the first: the water's light ripples drift, the dragon
-breathes, the duck bobs, the possum ducks behind its bush. The extras are
+fetch_pixellab.py), cropped to their drawing. Animated props get their other
+frames here, from the first: the fountain's light ripples drift (or glints
+come and go on the frozen one), the sleeping dragon breathes (its body swells
+and its head stays still), the duck bobs, the possum blinks. The extras are
 simple enough to draw in code.
 
 bed_sleeping is the bed with the hero's head on the pillow (from people.py).
@@ -53,7 +53,15 @@ SNOW_UNDER = {'winter': ['signpost', 'fountain']}
 
 # The sleeping dragon's eyes (boxes in its PixelLab image), drawn shut.
 DRAGON_EYES = [(53, 54, 62, 64), (32, 60, 41, 68)]
-DRAGON_BREATH_ROW = 50   # rows above this rise a pixel on the second frame
+# Its breathing (see breathe): the head is left of head_right and stays still;
+# the body's rise fades in up to body_left; the top of its back is about
+# back_top and its feet are on ground. One breath, in px of rise per frame.
+DRAGON_BODY = {'head_right': 72, 'body_left': 86, 'back_top': 34, 'ground': 82}
+DRAGON_BREATH = [0, 1, 2, 1]
+# The possum's eyes: (x0, y0, x1, y1, the row the shut eye's line is drawn on),
+# the same in summer and in snow. It blinks on one frame in POSSUM_BLINK.
+POSSUM_EYES = [(12, 15, 14, 17, 16), (8, 15, 9, 16, 16)]
+POSSUM_BLINK = 8
 
 
 @functools.lru_cache(maxsize=None)
@@ -154,11 +162,46 @@ def close_eyes(img, boxes):
     return out
 
 
-def breathe(img, row):
-    """The body swells: everything above `row` rises a pixel."""
+def breathe(img, amount, head_right, body_left, back_top, ground):
+    """Breathing in: the body swells by up to `amount` px, rising most along
+    the top of its back and not at all at its feet, and bulging a little
+    out at the back. The head stays exactly still, and between head and body
+    the rise fades in over a few columns, so nothing tears along a line (the
+    old version lifted everything above one row, head and all)."""
+    def smooth(a, b, x):
+        t = min(1.0, max(0.0, (x - a) / (b - a)))
+        return t * t * (3 - 2 * t)
+    W, H = img.size
     out = Image.new('RGBA', img.size, CLEAR)
-    out.alpha_composite(img.crop((0, 1, img.width, row + 1)), (0, 0))
-    out.alpha_composite(img.crop((0, row, img.width, img.height)), (0, row))
+    p, q = img.load(), out.load()
+    for y in range(H):
+        v = min(1.0, max(0.0, (ground - y) / (ground - back_top)))
+        for x in range(W):
+            u = smooth(head_right, body_left, x)
+            dy = int(amount * u * v + 0.5)
+            dx = int(amount * 0.5 * smooth(body_left + 6, W - 16, x) * v + 0.5)
+            sx, sy = x - dx, y + dy
+            if 0 <= sx < W and 0 <= sy < H:
+                q[x, y] = p[sx, sy]
+    return out
+
+
+def blink(img, eyes):
+    """Eyes shut for a moment: each eye becomes the face around it, with a
+    dark line across it."""
+    out = img.copy()
+    p = out.load()
+    for x0, y0, x1, y1, line in eyes:
+        face = {}
+        for x in range(x0 - 2, x1 + 3):
+            for y in range(y0 - 2, y1 + 3):
+                c = p[x, y]
+                if c[3] and not (x0 <= x <= x1 and y0 <= y <= y1) and rc.hsv(c)[1] < 0.25 and rc.hsv(c)[2] > 0.6:
+                    face[c] = face.get(c, 0) + 1
+        skin = rc.most_common(face)
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                p[x, y] = OUTLINE if y == line else skin
     return out
 
 
@@ -166,35 +209,6 @@ def bob(img, dy=1):
     out = Image.new('RGBA', (img.width, img.height + dy), CLEAR)
     out.alpha_composite(img, (0, dy))
     return out.crop((0, 0, img.width, img.height))
-
-
-def peek(img):
-    """The possum ducks into its bush: only what's above the leaves, moved down
-    behind them, so just its ears show."""
-    leafy = lambda c: c[3] and 60 <= rc.hsv(c)[0] <= 170 and rc.hsv(c)[1] > 0.25
-    p = img.load()
-    W, H = img.size
-    bush = Image.new('RGBA', img.size, CLEAR)
-    animal = Image.new('RGBA', img.size, CLEAR)
-    b, a = bush.load(), animal.load()
-    top = {}
-    for x in range(W):
-        ys = [y for y in range(H) if leafy(p[x, y])]
-        top[x] = min(ys) if ys else H
-    for y in range(H):
-        for x in range(W):
-            c = p[x, y]
-            if not c[3]:
-                continue
-            if y >= top[x] - 1:
-                b[x, y] = c
-            else:
-                a[x, y] = c
-    out = Image.new('RGBA', img.size, CLEAR)
-    out.alpha_composite(animal.crop((0, 0, W, H - 6)), (0, 6))
-    # the bush in front hides everything the animal now overlaps
-    out.alpha_composite(bush)
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -366,16 +380,20 @@ def sprites(theme='summer', sleeper_head=None):
     f = crop(rc.to_snow(f, grassy) if 'fountain' in SNOW_UNDER.get(theme, []) else f)
     out['fountain'] = (strip([twinkle(f, 1), twinkle(f, 2)] if theme in FROZEN else [f, shimmer(f)]), 2)
     d = close_eyes(obj(names['dragon']), DRAGON_EYES)
-    d2 = breathe(d, DRAGON_BREATH_ROW)
-    box = d.getbbox()
-    box = (box[0], box[1] - 1, box[2], box[3])
-    out['dragon'] = (strip([d.crop(box), d2.crop(box)]), 2)
+    breaths = [breathe(d, a, **DRAGON_BODY) for a in DRAGON_BREATH]
+    box = breaths[0].getbbox()
+    for b in breaths[1:]:
+        bb = b.getbbox()
+        box = (min(box[0], bb[0]), min(box[1], bb[1]), max(box[2], bb[2]), max(box[3], bb[3]))
+    out['dragon'] = (strip([b.crop(box) for b in breaths]), len(breaths))
     duck = crop(obj(names['duck']))
     canvas = Image.new('RGBA', (duck.width, duck.height + 1), CLEAR)   # room to bob
     canvas.alpha_composite(duck, (0, 0))
     out['duck'] = (strip([canvas, bob(canvas)]), 2)
-    pos = crop(obj(names['possum']))
-    out['possum'] = (strip([peek(pos), pos]), 2)
+    pos = obj(names['possum'])
+    box = pos.getbbox()
+    shut = blink(pos, POSSUM_EYES).crop(box)
+    out['possum'] = (strip([pos.crop(box)] * (POSSUM_BLINK - 1) + [shut]), POSSUM_BLINK)
     for name, src in INDOORS.items():
         out[name] = (crop(obj(names.get(name, src))), 1)
     out['bed_sleeping'] = (bed_sleeping(out['bed'][0], sleeper_head) if sleeper_head is not None else out['bed'][0], 1)
@@ -385,9 +403,3 @@ def sprites(theme='summer', sleeper_head=None):
     out['heart'] = (heart(), 1)
     out['bird'] = (strip([bird(0), bird(1)]), 2)
     return out
-
-
-def dragon_snore_offset(dragon_strip, frames=2):
-    """Where the zzz floats: above the dragon's head (its face is on the left)."""
-    fw = dragon_strip.width // frames
-    return fw // 2 + 4, -14

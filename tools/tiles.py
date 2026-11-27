@@ -482,29 +482,105 @@ def doormat(floor, mask):
 
 
 # ---------------------------------------------------------------------------
-# water's second frame: the ripples drift
+# water: one seamless surface under the PixelLab banks, in two frames
 # ---------------------------------------------------------------------------
-def shimmer(tile, water_base):
-    """Move the water's light ripples two pixels to the right (where it is still
-    water). A ripple is a pale pixel with water on both sides, so pale ground
-    on the bank (snow) never drifts."""
-    t = tile.copy()
-    p = tile.load()
-    q = t.load()
-    bl = rc.lightness(water_base)
-    is_water = lambda c: c[3] and abs(rc.hsv(c)[0] - rc.hsv(water_base)[0]) < 25 and rc.hsv(c)[1] > 0.25
-    pale = lambda c: c[3] and rc.lightness(c) > bl + 18 and rc.hsv(c)[1] < 0.35
-    def in_water(x, y):
-        return (any(is_water(p[x - d, y]) for d in (1, 2, 3) if x - d >= 0) and
-                any(is_water(p[x + d, y]) for d in (1, 2, 3) if x + d < T))
-    lights = {(x, y) for y in range(T) for x in range(T) if pale(p[x, y]) and in_water(x, y)}
-    for x, y in lights:
-        q[x, y] = water_base
-    for x, y in lights:
-        nx = x + 2
-        if nx < T and (is_water(p[nx, y]) or (nx, y) in lights):
-            q[nx, y] = p[x, y]
+# PixelLab's water differs from tile to tile (its big sky reflections most of
+# all), so cut into blob quarters it showed seams, white triangles chopped off
+# at the banks, and a pattern repeating every 16 px. So only the banks come
+# from PixelLab: every pixel of water is replaced by one seamless 32 px
+# surface drawn here, the same in every tile, and the water along every bank
+# gets the same two-pixel shadow. The second frame moves the little wave
+# crests a pixel and changes their shape, so the water ripples in place.
+WATER_LOOK = {
+    'grass_water': {'deep': (56, 148, 238), 'base': (79, 169, 252), 'swell': (110, 186, 253),
+                    'crest': (170, 215, 254), 'glint': (240, 249, 255), 'rim': (36, 118, 212), 'rim2': (54, 142, 236)},
+    'snow_water': {'deep': (42, 72, 110), 'base': (54, 85, 125), 'swell': (68, 100, 140),
+                   'crest': (100, 138, 178), 'glint': (184, 210, 236), 'rim': (30, 52, 86), 'rim2': (40, 67, 104)},
+}
+# Little waves (x, y, width) on the 32 px surface: a darker trough with a lit
+# crest above it, scattered unevenly so the repeat doesn't show as a grid;
+# and glints (x, y). They wrap round the tile's edges, so it stays seamless.
+WAVES = [(1, 5, 7), (17, 2, 5), (11, 11, 6), (24, 14, 7), (3, 19, 5), (15, 23, 8), (27, 27, 5), (7, 30, 4)]
+GLINTS = [(22, 8), (8, 25), (29, 20)]
+
+
+def water_surface(look, frame):
+    """32x32 open water that tiles with itself. On the second frame each
+    crest has slid a pixel along its trough (alternate waves each way) and
+    the glints have moved, so the water ripples in place."""
+    t = Image.new('RGBA', (T, T), look['base'] + (255,))
+    p = t.load()
+    for i, (x, y, w) in enumerate(WAVES):
+        for k in range(w):
+            p[(x + k) % T, y] = look['deep'] + (255,)
+        shift = (1 if i % 2 == 0 else -1) if frame else 0
+        for k in range(1, w - 1):
+            p[(x + k + shift) % T, (y - 1) % T] = look['swell'] + (255,)
+        for k in range(2, w - 2):
+            p[(x + k + shift) % T, (y - 1) % T] = look['crest'] + (255,)
+    for i, (x, y) in enumerate(GLINTS):
+        if (i + frame) % 2 == 0:   # glints come and go
+            p[x, y] = look['glint'] + (255,)
+            p[(x + 1) % T, y] = look['crest'] + (255,)
+            p[(x - 1) % T, y] = look['crest'] + (255,)
     return t
+
+
+def water_mask(tile, name):
+    """Which pixels of a tile cut from a water tileset are water: closer to the
+    plain water tile's colours than to the bank's ground, and bluish (so the
+    brown bank and the snow never count)."""
+    wpal = {c[:3] for c in plain(name, 'L').getdata()}
+    gpal = {c[:3] for c in plain(name, 'U').getdata()}
+    near = lambda c, pal: min(sum((a - b) ** 2 for a, b in zip(c, q)) for q in pal) ** 0.5
+    p = tile.load()
+    out = set()
+    for y in range(T):
+        for x in range(T):
+            c = p[x, y]
+            if not c[3]:
+                continue
+            h, s, v = rc.hsv(c)
+            dw = near(c[:3], wpal)
+            if (dw < 75 and dw < near(c[:3], gpal) and 175 <= h <= 245) or \
+               (190 <= h <= 240 and s > 0.35 and v < 0.75):   # the dark water PixelLab draws under a bank
+                out.add((x, y))
+    return out
+
+
+def water_tiles(name, margin=4):
+    """The 47 blob tiles of water, as (first frame, second frame): PixelLab's
+    banks around the surface drawn here."""
+    look = WATER_LOOK[name]
+    surface = [water_surface(look, f).load() for f in (0, 1)]
+    frames = ([], [])
+    for m, tile in zip(BLOB_MASKS, blob_tiles(name, margin, 'L')):
+        wet = water_mask(tile, name)
+        # how far each water pixel is from the bank (out past the tile's edge
+        # it's water where that side joins the next cell of water)
+        def dry(x, y):
+            if 0 <= x < T and 0 <= y < T:
+                return (x, y) not in wet
+            if y < 0:
+                return not m & N_
+            if y >= T:
+                return not m & S_
+            return not m & (W_ if x < 0 else E_)
+        dist = {}
+        for x, y in wet:
+            for d in (1, 2):
+                if any(dry(x + dx * d, y + dy * d) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))) or \
+                   (d == 2 and any(dry(x + dx, y + dy) for dx, dy in ((1, 1), (-1, 1), (1, -1), (-1, -1)))):
+                    dist[(x, y)] = d
+                    break
+        for f in (0, 1):
+            t = tile.copy()
+            q = t.load()
+            for x, y in wet:
+                d = dist.get((x, y))
+                q[x, y] = look['rim'] + (255,) if d == 1 else look['rim2'] + (255,) if d == 2 else surface[f][x, y]
+            frames[f].append(t)
+    return frames
 
 
 # ---------------------------------------------------------------------------
@@ -525,12 +601,8 @@ def tile_groups(theme='summer'):
     grass = plain(th['path'], 'U')
     grass4 = snow_tiles(grass) if snowy else flips(grass)
     meadow = blob_tiles(th['meadow'], margin=0, region='L')
-    water = blob_tiles(th['water'], margin=4, region='L')
-    wl = plain(th['water'], 'L')
-    counts = {}
-    for c in wl.getdata():
-        counts[c] = counts.get(c, 0) + 1
-    water_base = rc.most_common(counts)
+    water, water2 = water_tiles(th['water'], margin=4)
+    wl = water_surface(WATER_LOOK[th['water']], 0)   # under the bridges
     floor_tiles = [obj(f'{th["floor"]}_{i}') for i in (2, 5, 7)]
     planter = obj(th['flowerbed'])
     if snowy:
@@ -548,7 +620,7 @@ def tile_groups(theme='summer'):
         ('WILDFLOWERS', wildflowers),
         ('PATH', blob_tiles(th['path'], margin=4, region='L')),
         ('WATER', water),
-        ('WATER2', [shimmer(t, water_base) for t in water]),
+        ('WATER2', water2),
         ('BRIDGE_H', [bridge(wl, True, m) for m in range(16)]),
         ('BRIDGE_V', [bridge(wl, False, m) for m in range(16)]),
         ('FENCE', [fence(grass, m, snowy) for m in range(16)]),

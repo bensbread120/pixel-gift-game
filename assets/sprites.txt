@@ -13,9 +13,13 @@ partner_walk_left 4
 partner_sit 4 1.2
 partner_lying 1
 pet_walk_down 4
+pet_stand_down 1
 pet_walk_up 4
+pet_stand_up 1
 pet_walk_right 4
+pet_stand_right 1
 pet_walk_left 4
+pet_stand_left 1
 pet_sit 2
 pet_lying 1
 tree0 1
@@ -30,9 +34,9 @@ basket 1
 signpost 1
 lamppost 1
 fountain 2
-dragon 2
+dragon 4
 duck 2
-possum 2
+possum 8
 bed 1
 bookshelf 1
 plant 1

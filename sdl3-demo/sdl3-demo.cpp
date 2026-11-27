@@ -61,6 +61,9 @@ struct Game
 	SpriteBank sprites;
 	std::vector<SDL_Texture*> photos;
 	TouchControls touch;
+	// The scene is drawn 1:1 into this LOGICAL_W x LOGICAL_H texture, which is
+	// then scaled up to the window in one piece (see render).
+	SDL_Texture* canvas = nullptr;
 
 	Map map;
 	Actor hero, pet, partner;
@@ -711,6 +714,14 @@ void drawActor(const Game& g, const Actor& a, std::vector<Drawable>& out)
 	{
 		s = &g.sprites.get(std::string(a.prefix) + "_walk_" + dirName(a.facing));
 		frame = a.moving ? static_cast<int>(a.animTime * 7.0f) % 4 : 0;
+		// standing still: its own standing pose if the gift has one (the
+		// pets do), else the first frame of the walk
+		const Sprite& stand = g.sprites.get(std::string(a.prefix) + "_stand_" + dirName(a.facing));
+		if (!a.moving && stand.tex)
+		{
+			s = &stand;
+			frame = 0;
+		}
 	}
 	glm::vec2 p{ a.pos.x + (TILE - s->fw) / 2, a.pos.y + TILE - s->fh };
 	if (g.ending) p = a.pos; // lying on the mat: positioned by hand
@@ -718,7 +729,12 @@ void drawActor(const Game& g, const Actor& a, std::vector<Drawable>& out)
 	out.push_back({ sortY, s, p, frame });
 }
 
-void render(Game& g)
+// The scene (map, props, characters, weather), in game pixels. It's drawn into
+// g.canvas at 1:1, never straight to the window: drawn scaled, each tile's
+// edges land between screen pixels at most window sizes, so tiles sampled a
+// sliver of their neighbour in tiles.png and thin lines flickered across the
+// screen as the camera moved.
+void renderScene(Game& g)
 {
 	SDL_Renderer* r = g.state.renderer;
 	SDL_SetRenderDrawColor(r, g.map.background.r, g.map.background.g, g.map.background.b, 255);
@@ -832,6 +848,32 @@ void render(Game& g)
 		glm::ivec2 kc = g.hero.cell();
 		SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
 		SDL_RenderDebugText(r, 4, 4, (g.map.name + " beat " + std::to_string(g.beat) + " cell " + std::to_string(kc.x) + "," + std::to_string(kc.y)).c_str());
+	}
+}
+
+void render(Game& g)
+{
+	SDL_Renderer* r = g.state.renderer;
+	if (!g.canvas)
+	{
+		g.canvas = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, LOGICAL_W, LOGICAL_H);
+		// Pixel-art scaling keeps game pixels sharp and evenly sized at any
+		// scale (plain nearest makes some columns a screen pixel wider than
+		// others, which wobbles as the camera scrolls); older SDLs fall back.
+		if (g.canvas && !SDL_SetTextureScaleMode(g.canvas, SDL_SCALEMODE_PIXELART))
+			SDL_SetTextureScaleMode(g.canvas, SDL_SCALEMODE_NEAREST);
+		if (g.canvas) SDL_SetTextureBlendMode(g.canvas, SDL_BLENDMODE_NONE);
+	}
+	if (g.canvas) SDL_SetRenderTarget(r, g.canvas);
+	renderScene(g);
+	if (g.canvas)
+	{
+		SDL_SetRenderTarget(r, nullptr);
+		// the bars round a letterboxed screen take the map's background colour
+		SDL_SetRenderDrawColor(r, g.map.background.r, g.map.background.g, g.map.background.b, 255);
+		SDL_RenderClear(r);
+		SDL_FRect all{ 0, 0, LOGICAL_W, LOGICAL_H };
+		SDL_RenderTexture(r, g.canvas, nullptr, &all);
 	}
 
 	if (!g.shotPath.empty()) return; // screenshots are of the scene only
@@ -1137,17 +1179,13 @@ SDL_AppResult SDL_AppIterate(void* appstate)
 	render(g);
 	if (!g.shotPath.empty() && g.time >= g.shotTime)
 	{
-		// read back at the logical resolution, so one game pixel is one image pixel
-		SDL_SetRenderLogicalPresentation(g.state.renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
-		SDL_Texture* target = SDL_CreateTexture(g.state.renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, LOGICAL_W, LOGICAL_H);
-		SDL_SetRenderTarget(g.state.renderer, target);
-		render(g);
-		SDL_Surface* shot = SDL_RenderReadPixels(g.state.renderer, nullptr);
+		// read the scene back from the canvas, so one game pixel is one image pixel
+		SDL_SetRenderTarget(g.state.renderer, g.canvas);
+		SDL_Surface* shot = g.canvas ? SDL_RenderReadPixels(g.state.renderer, nullptr) : nullptr;
 		bool saved = shot && IMG_SavePNG(shot, g.shotPath.c_str());
 		SDL_Log(saved ? "saved %s" : "couldn't save %s", g.shotPath.c_str());
 		SDL_DestroySurface(shot);
 		SDL_SetRenderTarget(g.state.renderer, nullptr);
-		SDL_DestroyTexture(target);
 		return saved ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 	}
 	SDL_RenderPresent(g.state.renderer);
@@ -1162,6 +1200,7 @@ void SDL_AppQuit(void* appstate, SDL_AppResult result)
 	if (g)
 	{
 		g->cache.unload();
+		if (g->canvas) SDL_DestroyTexture(g->canvas);
 		engine::cleanup(g->state);
 		delete g;
 	}

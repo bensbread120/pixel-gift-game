@@ -16,6 +16,9 @@
    },
    "sleep": {
     "south": 4
+   },
+   "meow": {
+    "south": 5
    }
   }
  }
