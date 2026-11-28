@@ -81,7 +81,7 @@ say partner | I brought blankets and hot chocolate. You're just in time.
 
 # --- Scene 4: the ending ------------------------------------------------------
 label ending
-ending picnic_mat hero_lying -6 2 pet_lying 16 22 partner_lying 36 2
+ending picnic_mat hero_lying 4 10 pet_lying 20 44 partner_lying 46 10
 message
 
 # --- Things to look at --------------------------------------------------------

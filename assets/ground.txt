@@ -5,26 +5,28 @@
 #   kind <char> <group> <fixed|random|auto|auto8> [solid] [road] [wall] [window] [joins <chars>] [anim <group>]
 #   weather <snow>          what falls outdoors (from the theme)
 atlas tiles.png 16
-group GRASS 0 4
-group FLOWERS 4 3
-group LONG_GRASS 7 47
-group WILDFLOWERS 54 47
-group PATH 101 47
-group WATER 148 47
-group WATER2 195 47
-group BRIDGE_H 242 16
-group BRIDGE_V 258 16
-group FENCE 274 16
-group HEDGE 290 47
-group ROCK 337 1
-group FLOWERBED 338 3
-group FLOOR 341 3
-group WALL 344 1
-group WALL_WINDOW 345 1
-group STAIRS_DOWN 346 1
-group STAIRS_UP 347 1
-group DOORMAT 348 16
+group GRASS 0 8
+group TUFTS 8 10
+group FLOWERS 18 3
+group LONG_GRASS 21 47
+group WILDFLOWERS 68 47
+group PATH 115 47
+group WATER 162 47
+group WATER2 209 47
+group BRIDGE_H 256 16
+group BRIDGE_V 272 16
+group FENCE 288 16
+group HEDGE 304 47
+group ROCK 351 1
+group FLOWERBED 352 3
+group FLOOR 355 3
+group WALL 358 1
+group WALL_WINDOW 359 1
+group STAIRS_DOWN 360 1
+group STAIRS_UP 361 1
+group DOORMAT 362 16
 kind , GRASS random
+kind ' TUFTS random
 kind T GRASS random solid
 kind ; FLOWERS random
 kind l LONG_GRASS auto8 joins lw

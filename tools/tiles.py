@@ -262,6 +262,49 @@ def flower_tile(base, seed, colours, count=2):
     return t
 
 
+# Grass tufts on the summer lawn: a few lime blades, lit at the tips. The
+# plain lawn gets the odd one; patches of tufty grass (map character ', laid
+# out with noise in make_maps.py) get two or three a tile, so the lawn isn't
+# one flat green. (Tufts with dark deep-teal roots read as little blue
+# crowns, so they're lime only.)
+TUFTS = [
+    ["L...L",
+     ".L.L.",
+     "..L.."],
+    ["L.L.L",
+     ".LLL."],
+    ["L.L",
+     ".L."],
+    [".L.",
+     "L.L"],
+    ["L..L",
+     ".LL."],
+    ["..L..",
+     "L.L.L",
+     ".L.L."],
+]
+
+
+def tufted(base, seed, count):
+    """Grass with `count` tufts, kept apart and off the tile's edges."""
+    rnd = random.Random(seed)
+    t = base.copy()
+    spots = []
+    for _ in range(count):
+        rows = rnd.choice(TUFTS)
+        w, h = len(rows[0]), len(rows)
+        for _try in range(60):
+            x, y = rnd.randrange(1, T - w), rnd.randrange(1, T - h)
+            if all(x >= a + c + 2 or a >= x + w + 2 or y >= b + d + 2 or b >= y + h + 2 for a, b, c, d in spots):
+                spots.append((x, y, w, h))
+                for j, r in enumerate(rows):
+                    for i, ch in enumerate(r):
+                        if ch == 'L':
+                            put(t, x + i, y + j, C('lime'))
+                break
+    return t
+
+
 def stand(base, thing, shadow=True, dy=0):
     """A small object stood on a ground tile, bottom-centred, with a shadow."""
     t = base.copy()
@@ -656,7 +699,13 @@ def tile_groups(theme='summer'):
     th = THEMES[theme]
     snowy = th.get('snow', False)
     grass = plain(th['path'], 'U')
-    grass4 = snow_tiles(grass) if snowy else flips(grass)
+    if snowy:
+        grass4 = snow_tiles(grass)
+        tufts = grass4                 # no tufts in the snow: the patches are plain snow
+    else:
+        # the plain lawn (a tuft on one tile in three) and the tufty patches
+        grass4 = [tufted(g, 70 + i, 1 if i % 3 == 2 else 0) for i, g in enumerate(flips(grass) * 2)]
+        tufts = [tufted(g, 80 + i, 2 + i % 2) for i, g in enumerate(flips(grass) * 3)][:10]
     meadow = [frosty_meadow(grass, 60 + i) for i in range(6)] if snowy else         blob_tiles(th['meadow'], margin=0, region='L')
     water, water2 = water_tiles(th['water'], margin=2)
     wl = water_surface(WATER_LOOK[th['water']], 0)   # under the bridges
@@ -672,6 +721,7 @@ def tile_groups(theme='summer'):
         rock = stand(grass, obj(th['rock']))
     return [
         ('GRASS', grass4),
+        ('TUFTS', tufts),
         ('FLOWERS', flowers),
         ('LONG_GRASS', meadow),
         ('WILDFLOWERS', wildflowers),
@@ -705,6 +755,7 @@ def ground(theme):
 # (char, group, fixed|random|auto, flags), as ground.txt describes them.
 GROUND = [
     (',', 'GRASS', 'random', ''),
+    ("'", 'TUFTS', 'random', ''),
     ('T', 'GRASS', 'random', 'solid'),
     (';', 'FLOWERS', 'random', ''),
     ('l', 'LONG_GRASS', 'auto8', 'joins lw'),

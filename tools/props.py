@@ -9,6 +9,11 @@ come and go on the frozen one), the sleeping dragon breathes (its body swells
 and its head stays still), the duck bobs, the possum blinks. The extras are
 simple enough to draw in code.
 
+Some PixelLab objects came out small for their footprint, so they're enlarged
+here (ENLARGE) instead of being generated again: Scale2x three times, sampled
+down to the size wanted, put back on the palette, and any outline that came
+out two pixels thick thinned to one.
+
 bed_sleeping is the bed with the hero's head on the pillow (from people.py).
 """
 import functools
@@ -47,6 +52,17 @@ THEMES = {
 # without Christmas: the winter village has a Christmas tree in its place.
 INDOORS = {'bed': 'bed', 'bookshelf': 'bookshelf', 'plant': 'plant', 'sofa': 'sofa', 'table': 'table'}   # and the rug, drawn here
 
+# PixelLab objects drawn too small for their footprint, by object: how much
+# bigger to make them (see enlarge()). Both themes' versions of a prop get the
+# same factor, so the maps fit either.
+ENLARGE = {
+    'bookshelf': 1.33,                          # 12x22 -> 16x29, a whole tile wide
+    'sofa': 1.28,                               # 25x14 -> 32x18, its two tiles
+    'fountain': 1.5, 'fountain_frozen': 1.5,    # about 47x50 on its 3x2 tiles
+    'bigtree': 1.45, 'xmas_tree': 1.3, 'bigtree_snow': 1.45,
+    'dragon': 1.8, 'dragon_snow': 1.8,          # about 55x45 on its 4x2 tiles
+}
+
 # What the code draws differently by theme: the fountain ripples, or twinkles
 # when it's frozen; the blanket at the end is gingham or tartan; and which
 # props stood on a patch of summer grass that should now be snow.
@@ -58,7 +74,8 @@ SNOW_UNDER = {}   # every 16 px prop is drawn with no ground under it
 # image; both are drawn asleep already, so none), and its breathing (see
 # breathe): the head is left of head_right and stays still; the body's rise
 # fades in up to body_left; the top of its back is about back_top and its
-# feet are on ground. One breath, in px of rise per frame.
+# feet are on ground. These are in the PixelLab image as it was drawn, before
+# ENLARGE. One breath, in px of rise per frame.
 DRAGONS = {
     'dragon': {'eyes': [], 'body': {'head_right': 33, 'body_left': 37, 'back_top': 15, 'ground': 36}},
     'dragon_snow': {'eyes': [], 'body': {'head_right': 33, 'body_left': 37, 'back_top': 15, 'ground': 36}},
@@ -73,7 +90,78 @@ POSSUM_BLINK = 8
 
 @functools.lru_cache(maxsize=None)
 def obj(name):
-    return pal.snap(Image.open(os.path.join(OBJECTS, name + '.png')))
+    img = pal.snap(Image.open(os.path.join(OBJECTS, name + '.png')))
+    return enlarge(img, ENLARGE[name]) if name in ENLARGE else img
+
+
+# ---------------------------------------------------------------------------
+# enlarging pixel art
+# ---------------------------------------------------------------------------
+def scale2x(img):
+    """Scale2x (EPX): every pixel becomes four, rounding off diagonal steps
+    without adding colours."""
+    W, H = img.size
+    p = img.load()
+    out = Image.new('RGBA', (W * 2, H * 2), CLEAR)
+    q = out.load()
+    for y in range(H):
+        for x in range(W):
+            P = p[x, y]
+            A = p[x, y - 1] if y > 0 else P
+            B = p[x + 1, y] if x < W - 1 else P
+            L = p[x - 1, y] if x > 0 else P
+            D = p[x, y + 1] if y < H - 1 else P
+            q[2 * x, 2 * y] = A if L == A and L != D and A != B else P
+            q[2 * x + 1, 2 * y] = B if A == B and A != L and B != D else P
+            q[2 * x, 2 * y + 1] = L if D == L and D != B and L != A else P
+            q[2 * x + 1, 2 * y + 1] = D if B == D and B != A and D != L else P
+    return out
+
+
+def thin_outline(img):
+    """An outer outline that came out two pixels thick goes back to one: an
+    ink pixel just inside the outer outline, with fill on its other side,
+    takes that fill's colour."""
+    W, H = img.size
+    p = img.load()
+    out = img.copy()
+    q = out.load()
+    ink = OUTLINE[:3]
+    def clear(x, y):
+        return not (0 <= x < W and 0 <= y < H) or p[x, y][3] == 0
+    def outer(x, y):
+        return (not clear(x, y) and p[x, y][:3] == ink
+                and any(clear(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))))
+    for y in range(H):
+        for x in range(W):
+            if clear(x, y) or p[x, y][:3] != ink or outer(x, y):
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if outer(x - dx, y - dy) and not clear(x + dx, y + dy) and p[x + dx, y + dy][:3] != ink:
+                    q[x, y] = p[x + dx, y + dy]
+                    break
+    return out
+
+
+def enlarge(img, factor):
+    """Pixel art made `factor` times bigger (any factor, such as 1.5) without
+    blurring it or doubling some rows and not others: Scale2x three times
+    (8x, curves kept smooth), sampled down to the new size, then back on the
+    palette with the outline one pixel thick."""
+    src = img.copy()
+    p = src.load()
+    for y in range(src.height):
+        for x in range(src.width):   # one transparent value, so Scale2x sees them as equal
+            p[x, y] = CLEAR if p[x, y][3] < 128 else p[x, y][:3] + (255,)
+    big = scale2x(scale2x(scale2x(src)))
+    W, H = round(img.width * factor), round(img.height * factor)
+    out = Image.new('RGBA', (W, H), CLEAR)
+    b, q = big.load(), out.load()
+    for y in range(H):
+        for x in range(W):
+            q[x, y] = b[min(big.width - 1, int((x + 0.5) * big.width / W)),
+                        min(big.height - 1, int((y + 0.5) * big.height / H))]
+    return thin_outline(pal.snap(out))
 
 
 def crop(img):
@@ -295,14 +383,17 @@ def bird(frame):
     return out
 
 
+MAT = 48   # the picnic blanket's size: 3x3 tiles, room for two people lying down and the pet
+
+
 def picnic_mat():
-    """A red and white checked blanket with a fringe, spread flat (2x2 tiles)."""
-    W = H = 32
+    """A red and white checked blanket with a fringe, spread flat (3x3 tiles)."""
+    W = H = MAT
     img = Image.new('RGBA', (W, H), CLEAR)
     red, pink, cream = C('pink'), C('sand'), C('cream')
     for y in range(1, H - 1):
         for x in range(1, W - 1):
-            a, b = ((x - 1) // 3) % 2, ((y - 1) // 3) % 2
+            a, b = ((x - 1) // 4) % 2, ((y - 1) // 4) % 2
             c = red if a and b else cream if not a and not b else pink
             if x >= W - 2 or y >= H - 2:   # the far edges in shadow
                 c = pal.darker(c)
@@ -317,7 +408,7 @@ def tartan_mat():
     """A red tartan wool blanket with a fringe, for a picnic in the snow. Each
     pixel takes its column's stripe or its row's in a diagonal twill, so the
     green bands blend where they cross the red like a real weave."""
-    W = H = 32
+    W = H = MAT
     img = Image.new('RGBA', (W, H), CLEAR)
     stripes = 'GGRRRYRR'
     col = {'G': C('deep_teal'), 'R': C('red'), 'Y': C('gold')}
@@ -405,8 +496,10 @@ def sprites(theme='summer', sleeper_head=None):
     f = crop(pal.snap(rc.to_snow(f, grassy)) if 'fountain' in SNOW_UNDER.get(theme, []) else f)
     out['fountain'] = (strip([twinkle(f, 1), twinkle(f, 2)] if theme in FROZEN else [f, shimmer(f)]), 2)
     dragon = DRAGONS[names['dragon']]
-    d = close_eyes(obj(names['dragon']), dragon['eyes'])
-    breaths = [breathe(d, a, **dragon['body']) for a in DRAGON_BREATH]
+    k = ENLARGE.get(names['dragon'], 1)
+    body = {key: round(v * k) for key, v in dragon['body'].items()}
+    d = close_eyes(obj(names['dragon']), [tuple(round(v * k) for v in box) for box in dragon['eyes']])
+    breaths = [breathe(d, a, **body) for a in DRAGON_BREATH]
     box = breaths[0].getbbox()
     for b in breaths[1:]:
         bb = b.getbbox()

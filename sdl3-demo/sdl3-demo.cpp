@@ -29,8 +29,12 @@
 using engine::SDLState;
 
 const int LOGICAL_W = 384, LOGICAL_H = 288;
-const float HERO_SPEED = 100.0f;
-const float PET_SPEED = 94.0f;                 // a touch slower than Hero, so she can keep up
+// 120 px/s is one art pixel (ART_PX) per frame at 60 Hz, so the scenery
+// scrolls evenly. At 100 it moved on five frames in six and paused on the
+// sixth, a stutter ten times a second.
+const float HERO_SPEED = 120.0f;
+const float PET_SPEED = 113.0f;                // a touch slower than Hero, so she can keep up
+const float WALK_FPS = 8.4f;                   // walk frames a second, in step with the speed
 const float PET_WAIT_DISTANCE = 5.5f * TILE;   // Pet stops to wait if Hero falls this far behind...
 const float PET_RESUME_DISTANCE = 3.0f * TILE; // ...and sets off again once she's this close
 const float FADE_TIME = 0.35f;
@@ -590,8 +594,11 @@ void update(Game& g, float dt)
 		if (size <= view[a]) c[a] = (size - view[a]) / 2;
 		else c[a] = std::clamp(c[a], 0.0f, size - view[a]);
 	}
-	// on the art grid (an art pixel is ART_PX game pixels), so the tiles never sit half an art pixel off
-	g.cam = glm::floor((c + view / 2.0f) / static_cast<float>(ART_PX)) * static_cast<float>(ART_PX);
+	// on the art grid (an art pixel is ART_PX game pixels), so the tiles never
+	// sit half an art pixel off. It rounds the same way as the sprites
+	// (snapArt): the camera used to round down while Hero rounded to nearest,
+	// so walking made the hero shake an art pixel back and forth on screen.
+	g.cam = glm::vec2(snapArt(c.x + view.x / 2), snapArt(c.y + view.y / 2));
 }
 
 // ---------------------------------------------------------------------------
@@ -602,6 +609,10 @@ void update(Game& g, float dt)
 // callers nudge it a little right of the thing casting it.
 void drawShadow(SDL_Renderer* r, float cx, float cy, float rx, float ry)
 {
+	// snapped like the sprites, so a walking character's shadow moves with
+	// them instead of slipping an art pixel back and forth underneath
+	cx = snapArt(cx);
+	cy = snapArt(cy);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
 	// the palette's ink, see-through: shadows and window light are the only
 	// colours on screen that aren't exactly palette colours
@@ -718,7 +729,7 @@ void drawActor(const Game& g, const Actor& a, std::vector<Drawable>& out)
 	else
 	{
 		s = &g.sprites.get(std::string(a.prefix) + "_walk_" + dirName(a.facing));
-		frame = a.moving ? static_cast<int>(a.animTime * 7.0f) % 4 : 0;
+		frame = a.moving ? static_cast<int>(a.animTime * WALK_FPS) % 4 : 0;
 		// standing still: its own standing pose if the gift has one (the
 		// pets do), else the first frame of the walk
 		const Sprite& stand = g.sprites.get(std::string(a.prefix) + "_stand_" + dirName(a.facing));

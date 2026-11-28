@@ -61,7 +61,7 @@ say pet | See? Told you I knew the way. Totally planned all that.
 say partner | There you are. Did Biscuit take the scenic route?
 say partner | I'm so glad you could both make it. You're just in time.
 label ending
-ending picnic_mat hero_lying -6 2 pet_lying 16 22 partner_lying 36 2
+ending picnic_mat hero_lying 4 10 pet_lying 20 44 partner_lying 46 10
 message
 inspect bedroom bed | Still warm. Five more minutes...? Biscuit says no.
 inspect bedroom W | The sun's up and it's a lovely day.

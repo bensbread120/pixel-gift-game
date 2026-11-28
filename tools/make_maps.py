@@ -41,9 +41,9 @@ PROPS = [
     ('cottage_green', 'cottage_green', 3, 2, 'solid shadow 1.08'),
     ('fountain', 'fountain', 3, 2, 'solid anim 0.35 shadow 1.0'),
     ('bigtree', 'bigtree', 2, 1, 'solid shadow 1.7'),
-    ('dragon', 'dragon', 4, 2, 'solid anim 0.55 shadow 1.0 overlay zzz 52 -12 0.8'),
+    ('dragon', 'dragon', 4, 2, 'solid anim 0.55 shadow 1.0 overlay zzz 4 -14 0.8'),
     ('stall', 'stall', 3, 2, 'solid shadow 1.04'),
-    ('picnic_mat', 'picnic_mat', 2, 2, 'flat'),
+    ('picnic_mat', 'picnic_mat', 3, 3, 'flat'),
     ('rug', 'rug', 4, 3, 'flat'),
     ('basket', 'basket', 1, 1, 'solid shadow 0.9'),
     ('signpost', 'signpost', 1, 1, 'solid shadow 0.6'),
@@ -227,9 +227,9 @@ def village():
     g.obj(17, 29, 'd'); g.obj(20, 28, 'd'); g.obj(19, 31, 'd')  # stop 4: ducks
     g.obj(5, 29, 'M')    # stop 5: the bakery stall (5..7, 29..30)
     g.obj(31, 31, 'q')   # stop 6: the possum, peeking from a hedge
-    g.obj(47, 31, 'm')   # stop 7: the picnic mat (47..48, 31..32)
-    g.obj(48, 31, 'b')   # Partner, sitting on the mat
-    g.obj(49, 31, 'k')   # picnic basket
+    g.obj(47, 31, 'm')   # stop 7: the picnic mat (47..49, 31..33)
+    g.obj(48, 32, 'b')   # Partner, sitting in the middle of the mat
+    g.obj(50, 31, 'k')   # picnic basket
 
     # hedges around the possum, flowerbeds in the garden
     for x in range(28, 36):
@@ -250,6 +250,13 @@ def village():
     for y in range(26, 29):
         g.ground(3, y, 'f')
 
+    # --- patches of tufty grass, so the lawn isn't one flat green (plain snow in
+    # winter): smooth noise a few tiles across, so they come in clumps
+    for y in range(H):
+        for x in range(W):
+            if g.g[y][x] == ',' and patchiness(x, y) > 0.58:
+                g.ground(x, y, "'")
+
     # --- markers -----------------------------------------------------------------
     g.obj(7, 6, '@')     # Hero steps out of the front door
     g.obj(8, 7, '&')     # Pet waits for her
@@ -261,6 +268,19 @@ def village():
     g.obj(31, 32, '6')
     g.obj(46, 32, '7')
     return g.text(g.g), g.text(g.o)
+
+
+def patchiness(x, y, size=3.0, seed=11):
+    """Smooth value noise between 0 and 1, `size` cells across: where the lawn
+    gets its patches of tufty grass."""
+    def corner(i, j):
+        return random.Random(i * 7919 + j * 104729 + seed).random()
+    fx, fy = x / size, y / size
+    i, j = int(fx // 1), int(fy // 1)
+    u, v = fx - i, fy - j
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    a, b, c, d = corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
 
 
 def tree_kind(c, r):
@@ -281,7 +301,7 @@ def write(name, layers, assets=ASSETS, theme='summer'):
     # on the same row are drawn in this order
     props, markers = list(RUGS.get(name, [])), []
     for prop, c, r in DECOR.get(theme, {}).get(name, []):
-        if ground[r][c] not in ',;' or objects[r][c] != '.':
+        if ground[r][c] not in ",;'" or objects[r][c] != '.':
             raise SystemExit(f'DECOR {theme}/{name}: {prop} at {c},{r} is not on open ground')
         props.append((prop, c, r))
     for r, (grow, orow) in enumerate(zip(ground, objects)):
