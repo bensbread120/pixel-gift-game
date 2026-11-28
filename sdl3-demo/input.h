@@ -152,9 +152,9 @@ public:
 		SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 		auto button = [&](float cx, float cy, float size, bool pressed) {
 			SDL_FRect r{ cx - size / 2, cy - size / 2, size, size };
-			SDL_SetRenderDrawColor(renderer, 255, 255, 255, pressed ? 140 : 60);
+			SDL_SetRenderDrawColor(renderer, 255, 244, 224, pressed ? 140 : 60);
 			SDL_RenderFillRect(renderer, &r);
-			SDL_SetRenderDrawColor(renderer, 255, 255, 255, 160);
+			SDL_SetRenderDrawColor(renderer, 255, 244, 224, 160);
 			SDL_RenderRect(renderer, &r);
 		};
 
@@ -169,7 +169,7 @@ public:
 		button(a.x, a.y, u * 1.4f, actionHeld);
 		// an "A" on the action button
 		float s = u * 0.12f;
-		SDL_SetRenderDrawColor(renderer, 255, 255, 255, 200);
+		SDL_SetRenderDrawColor(renderer, 255, 244, 224, 200);
 		SDL_SetRenderScale(renderer, s, s);
 		SDL_RenderDebugText(renderer, (a.x - 4 * s) / s, (a.y - 4 * s) / s, "A");
 		SDL_SetRenderScale(renderer, 1, 1);

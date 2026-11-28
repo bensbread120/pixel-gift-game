@@ -84,9 +84,9 @@ DECOR = {
 
 # Each map's flags (see sdl3-demo/world.h).
 FLAGS = {
-    'bedroom': ['background 16 12 18', 'hero_asleep', 'pet_facing left'],
-    'living': ['background 16 12 18'],
-    'village': ['outdoors', 'background 40 84 46', 'ambient bird'],
+    'bedroom': ['background 44 27 46', 'hero_asleep', 'pet_facing left'],
+    'living': ['background 44 27 46'],
+    'village': ['outdoors', 'background 44 27 46', 'ambient bird'],
 }
 
 # ---------------------------------------------------------------------------

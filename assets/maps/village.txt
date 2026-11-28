@@ -1,6 +1,6 @@
 # village map -- written by tools/make_maps.py; the format is described in sdl3-demo/world.h
 outdoors
-background 40 84 46
+background 44 27 46
 ambient bird
 ground
 TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT

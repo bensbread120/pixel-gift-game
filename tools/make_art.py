@@ -5,8 +5,11 @@ each map character is drawn) and sprites.txt (each sprite's frame count).
     tools/.venv/Scripts/python tools/make_art.py      (Windows)
     tools/.venv/bin/python tools/make_art.py          (Linux/macOS)
 
-The art is drawn 1:1, 32 px to a tile, from PixelLab sources kept in
-art-src/pixellab/ (see fetch_pixellab.py), put together by:
+The art is drawn at 16 px to a tile ("art scale"), every pixel one of the
+palette's 17 colours (art-src/palette.png, see palette.py), and doubled
+when it's written out, so a tile is 32x32 in the game and one art pixel is
+2x2 game pixels. It comes from PixelLab sources kept in art-src/pixellab/
+(see fetch_pixellab.py), put together by:
 
     people.py   the hero and the partner: outfit, hairstyle, extras, colours
     pets.py     the pet: kind and coat
@@ -17,11 +20,13 @@ so it can be regenerated at any time, and the game reads it all at startup:
 new sprites and tiles never need the game rebuilt. tools/gift.py calls
 generate() for each gift with its looks and theme. Memory photos
 (memory1.jpg ... memory6.jpg) are read from art-src/photos/ (kept out of git)
-and pixelated into assets/memories/; any missing ones get a drawn placeholder.
+and pixelated into assets/memories/ in the palette; any missing ones get a
+drawn placeholder.
 
 Hand-edited sprites: a PNG in art-src/sprites/ named after a sprite (e.g.
 pet_sit.png) is used instead of the generated one, so regenerating never
-overwrites it. It's 1:1 with the game. To start one from the current art:
+overwrites it. It's at art scale (half the game's size), in the palette. To
+start one from the current art:
 
     tools/.venv/Scripts/python tools/make_art.py --export pet_sit hero_walk_down
 """
@@ -36,15 +41,17 @@ import props
 import tiles
 import make_maps
 import looks as looks_mod
+import palette as pal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, 'assets')
 PHOTOS = os.path.join(ROOT, 'art-src', 'photos')
 HAND_SPRITES = os.path.join(ROOT, 'art-src', 'sprites')
 
-TILE = 32
+TILE = tiles.T    # a tile at art scale
+SCALE = 2         # art pixel -> game pixels: a tile is TILE * SCALE in the game
 ATLAS_COLS = 16
-PHOTO_SCALE = 2   # memory cards stay chunky: one photo pixel is 2x2 game pixels
+PHOTO_SCALE = SCALE   # memory cards match the art: one photo pixel is one art pixel
 
 # Frames per second for poses that don't use the default (2.5).
 POSE_FPS = {'partner_sit': 1.2, 'hero_sit': 1.2}
@@ -62,8 +69,8 @@ MEMORY_NAMES = [f'memory{i}' for i in range(1, 7)]
 def template_looks():
     """The placeholder gift's looks (the template's Alex, Sam and Biscuit)."""
     return {
-        'hero': looks_mod.person({'skin': 'porcelain', 'hair': 'ginger', 'outfit': 'pink'}, 'player', looks_mod.HERO_DEFAULTS),
-        'partner': looks_mod.person({'skin': 'porcelain', 'hair': 'light brown', 'outfit': 'blue', 'trousers': 'navy'}, 'you', looks_mod.PARTNER_DEFAULTS),
+        'hero': looks_mod.person({'skin': 'light', 'hair': 'ginger', 'outfit': 'pink'}, 'player', looks_mod.HERO_DEFAULTS),
+        'partner': looks_mod.person({'skin': 'light', 'hair': 'light brown', 'outfit': 'blue', 'trousers': 'navy'}, 'you', looks_mod.PARTNER_DEFAULTS),
         'pet': looks_mod.pet({'kind': 'dog', 'coat': 'white and orange'}),
     }
 
@@ -79,6 +86,17 @@ def sprites(looks=None, theme='summer'):
     return out
 
 
+# Sprites with people in them, which may use the people-only colours
+# (palette.PEOPLE_ONLY); everything else keeps strictly to the palette.
+PEOPLE_SPRITES = ('hero_', 'partner_', 'bed_sleeping')
+
+
+def upscale(img, people=False):
+    """Art scale -> game scale: every pixel becomes SCALE x SCALE, on the palette."""
+    img = pal.snap(img, people=people)
+    return img.resize((img.width * SCALE, img.height * SCALE), Image.NEAREST)
+
+
 def build_atlas(assets, theme):
     groups = tiles.tile_groups(theme)
     entries, total = [], 0
@@ -92,25 +110,26 @@ def build_atlas(assets, theme):
         for t in ts:
             atlas.paste(t, ((i % ATLAS_COLS) * TILE, (i // ATLAS_COLS) * TILE))
             i += 1
-    atlas.save(os.path.join(assets, 'tiles.png'))
+    upscale(atlas).save(os.path.join(assets, 'tiles.png'))
     return entries
 
 
 def placeholder_card(index):
     """A simple drawn landscape (sky, sun, hills, heart) for a memory with no photo."""
     from PIL import ImageDraw
-    skies = ['9fd3f0', 'f6c38b', 'c9b6ec', 'a8e0c8', 'f3a9b5', 'b5cdf2']
-    hills = ['6fbf73', '8fae5a', '5aa58a', '79b86a', '6a9f5c', '5f9fae']
-    img = Image.new('RGB', (116, 92), '#' + skies[index % len(skies)])
+    skies = ['mint', 'gold', 'blue', 'mint', 'sand', 'blue']
+    hills = ['green', 'lime', 'teal', 'green', 'deep_teal', 'teal']
+    col = lambda n: pal.c(n)[:3]
+    img = Image.new('RGB', (116, 92), col(skies[index % len(skies)]))
     d = ImageDraw.Draw(img)
-    d.ellipse((80, 10, 100, 30), fill='#fff1b8')
-    d.ellipse((-30, 52, 70, 130), fill='#' + hills[index % len(hills)])
-    d.ellipse((40, 58, 150, 140), fill='#' + hills[(index + 2) % len(hills)])
+    d.ellipse((80, 10, 100, 30), fill=col('cream'))
+    d.ellipse((-30, 52, 70, 130), fill=col(hills[index % len(hills)]))
+    d.ellipse((40, 58, 150, 140), fill=col(hills[(index + 2) % len(hills)]))
     # a small heart in the middle
-    d.ellipse((50, 34, 58, 42), fill='#e0546a')
-    d.ellipse((57, 34, 65, 42), fill='#e0546a')
-    d.polygon([(50, 39), (65, 39), (57.5, 48)], fill='#e0546a')
-    return img
+    d.ellipse((50, 34, 58, 42), fill=col('pink'))
+    d.ellipse((57, 34, 65, 42), fill=col('pink'))
+    d.polygon([(50, 39), (65, 39), (57.5, 48)], fill=col('pink'))
+    return pal.snap(img)
 
 
 def pixelate_photos(assets, photos_dir, crops):
@@ -137,7 +156,7 @@ def pixelate_photos(assets, photos_dir, crops):
         img.thumbnail((116, 92), Image.LANCZOS)
         img = ImageEnhance.Color(img).enhance(1.2)
         img = ImageEnhance.Contrast(img).enhance(1.08)
-        img = img.quantize(colors=40, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert('RGBA')
+        img = pal.snap(img)   # the photo in the palette's 17 colours, like the rest of the game
         img = img.resize((img.width * PHOTO_SCALE, img.height * PHOTO_SCALE), Image.NEAREST)
         img.save(os.path.join(out_dir, name + '.png'))
         made.append(name)
@@ -148,7 +167,8 @@ def write_manifests(assets, entries, sprite_frames, theme='summer'):
     """assets/ground.txt and assets/sprites.txt: what the game needs to know
     about tiles.png and the sprite strips."""
     groups = {name: count for name, _, count in entries}
-    for ch, group, draw, _ in tiles.GROUND:
+    kinds = tiles.ground(theme)
+    for ch, group, draw, _ in kinds:
         if group not in groups:
             sys.exit(f'GROUND in tiles.py: {ch!r} uses tile group {group!r}, which tile_groups() does not draw')
         need = {'auto': 16, 'auto8': len(tiles.BLOB_MASKS)}.get(draw)
@@ -166,7 +186,7 @@ def write_manifests(assets, entries, sprite_frames, theme='summer'):
     if tiles.THEMES[theme].get('weather'):
         lines.append(f'weather {tiles.THEMES[theme]["weather"]}')
     lines += [f'group {name} {start} {count}' for name, start, count in entries]
-    lines += [f'kind {ch} {group} {draw} {flags}'.rstrip() for ch, group, draw, flags in tiles.GROUND]
+    lines += [f'kind {ch} {group} {draw} {flags}'.rstrip() for ch, group, draw, flags in kinds]
     with open(os.path.join(assets, 'ground.txt'), 'w', newline='\n') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -214,11 +234,12 @@ def generate(assets=ASSETS, photos_dir=PHOTOS, crops=None, looks=None, theme='su
     for name, (img, n) in sprites(looks, theme).items():
         out = os.path.join(assets, 'sprites', name + '.png')
         hand = hand_sprite(name, n)
+        person = name.startswith(PEOPLE_SPRITES)
         if hand:
-            hand.save(out)
+            upscale(hand, person).save(out)
             by_hand.append(name)
         else:
-            img.save(out)
+            upscale(img, person).save(out)
         frames.append((name, n))
     write_manifests(assets, entries, frames, theme)
     make_maps.generate(assets, theme)   # the maps, with the theme's extra props

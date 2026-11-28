@@ -80,11 +80,13 @@ __pycache__/
 
 # Gift photos and real orders stay on this machine. The PixelLab art and
 # hand-edited sprites are part of the template, so they are committed
-# (sprites-v1 holds hand edits of the old, half-resolution art).
+# (sprites-v1 holds hand edits of the original art, unused). palette.png is
+# the game's palette.
 art-src/*
 !art-src/sprites/
 !art-src/sprites-v1/
 !art-src/pixellab/
+!art-src/palette.png
 
 # Deploy secrets
 .env

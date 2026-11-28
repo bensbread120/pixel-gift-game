@@ -11,8 +11,12 @@ were animated on its own skeleton. A person is built from:
   3. a face on that head: neutral, blink, happy (eyes closed) or surprised;
   4. a hairstyle and extras (beard, glasses below the hair, hats above it), cut
      from their states as the pixels that differ from the bald base;
-  5. new colours: skin, hair, top and trousers each move to the buyer's
-     colour, keeping PixelLab's shading (see recolour.py).
+  5. new colours: skin, hair, top and trousers each move onto the buyer's
+     ramp of palette colours, keeping PixelLab's shading (palette.ramp_fn);
+     everything else (outline, eyes, shoes) snaps to the nearest palette
+     colour.
+
+Everything here is at art scale (16 px to a tile); make_art.py doubles it.
 
 Adding a hairstyle or an extra is one PixelLab state of the base (no poses
 needed); an outfit is a state plus its poses. See art-src/pixellab/sources.json.
@@ -23,18 +27,20 @@ import functools
 import os
 from PIL import Image
 
+import palette as pal
 import recolour as rc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'art-src', 'pixellab', 'people')
 CLEAR = (0, 0, 0, 0)
-OUTLINE = (0, 0, 0, 255)
+OUTLINE = pal.INK
 DIRS = ('south', 'east', 'north')
-CHIN = {'south': 25, 'east': 25, 'north': 24}   # last head row in the base's rotations
-SCALP = {'south': 14, 'east': 14, 'north': 25}  # rows above this are scalp (the brows start at 14)
+CHIN = {'south': 13, 'east': 13, 'north': 13}   # last head row in the base's rotations
+SCALP = {'south': 9, 'east': 9, 'north': 14}    # rows above this are scalp (the eyes start at 9)
+BW = 32                                         # the base's canvas width
 
 # Every sprite a person gets is drawn on this canvas, feet on the bottom row.
-FW, FH = 48, 56
+FW, FH = 24, 32
 
 # name -> PixelLab state folder
 OUTFITS = {
@@ -74,11 +80,13 @@ TUCK_UNDER_HATS = {'afro'}
 
 
 def available(table):
-    """The entries of OUTFITS/HAIRSTYLES/EXTRAS whose art is in art-src."""
+    """The entries of OUTFITS/HAIRSTYLES/EXTRAS whose art is in art-src (an
+    outfit needs its walk too)."""
     out = []
     for name, v in table.items():
         folder = v[0] if isinstance(v, tuple) else v
-        if folder is None or os.path.isdir(os.path.join(SRC, folder)):
+        need = os.path.join(folder, 'animations', 'walk') if table is OUTFITS else folder
+        if folder is None or os.path.isdir(os.path.join(SRC, need)):
             out.append(name)
     return out
 
@@ -120,10 +128,13 @@ def head(d):
     return out
 
 
-# Face pixels on the front head (base rotation coordinates): the eyes, brows
-# and mouth, for drawing expressions.
-EYES_S = ((18, 22), (29, 33))   # x ranges of the two eyes
-EYE_ROWS_S = range(15, 21)
+# Face pixels on the front head (base rotation coordinates): the eyes and
+# mouth, for drawing expressions, and the blush on the cheeks.
+EYES_S = (13, 18)               # each eye is one pixel wide...
+EYE_ROWS_S = (9, 10)            # ...and two tall
+MOUTH_S = ((15, 12), (16, 12))
+BLUSH = {'south': {(12, 11), (19, 11)}, 'east': set()}
+FOREHEAD_S = (15, 6)            # a plain skin pixel
 
 
 def face(d, expr):
@@ -132,28 +143,20 @@ def face(d, expr):
     if expr == 'neutral' or d != 'south':
         return h
     q = h.load()
-    skin = q[25, 12]
+    skin = q[FOREHEAD_S]
     if expr in ('blink', 'happy'):
-        for x0, x1 in EYES_S:
+        for x in EYES_S:
             for y in EYE_ROWS_S:
-                for x in range(x0, x1 + 1):
-                    q[x, y] = skin
-            if expr == 'blink':
-                for x in range(x0, x1 + 1):
-                    q[x, 18] = OUTLINE
-            else:   # eyes closed in a happy curve: ^ ^
-                for x in range(x0 + 1, x1):
-                    q[x, 17] = OUTLINE
-                q[x0, 18] = OUTLINE
-                q[x1, 18] = OUTLINE
-    if expr == 'surprised':
-        mouth = q[24, 23]
-        for y in (22, 23):
-            for x in range(23, 29):
                 q[x, y] = skin
-        for x, y in ((25, 22), (26, 22), (24, 23), (27, 23), (25, 24), (26, 24)):
-            q[x, y] = mouth
-        q[25, 23] = q[26, 23] = (150, 60, 70, 255)
+            if expr == 'blink':   # half shut: just the lower pixel
+                q[x, EYE_ROWS_S[1]] = OUTLINE
+            else:                 # shut in a happy curve: ^ ^
+                q[x, EYE_ROWS_S[0]] = OUTLINE
+                q[x - 1, EYE_ROWS_S[1]] = OUTLINE
+                q[x + 1, EYE_ROWS_S[1]] = OUTLINE
+    if expr == 'surprised':       # a little round open mouth
+        for xy in MOUTH_S:
+            q[xy] = OUTLINE
     return h
 
 
@@ -257,7 +260,7 @@ def erased(state, d):
     has nothing (a hairstyle drawn a pixel inside the bald head's outline)."""
     base = load('Idle', 'rotations', d + '.png').load()
     st = load(state, 'rotations', d + '.png').load()
-    return frozenset((x, y) for y in range(CHIN[d] + 1) for x in range(52)
+    return frozenset((x, y) for y in range(CHIN[d] + 1) for x in range(BW)
                      if base[x, y][3] and not st[x, y][3])
 
 
@@ -277,7 +280,7 @@ def squash_under_hat(hair, hat, d, tuck=False):
             if qq[x, y][3] and not hp[x, y][3]:
                 qq[x, y] = CLEAR
     hd = head(d).load()
-    margin = 1 if tuck else 4
+    margin = 1 if tuck else 2
     for y in range(brim, hair.height):
         xs = [x for x in range(hair.width) if y <= CHIN[d] and hd[x, y][3]]
         if not xs:
@@ -309,8 +312,8 @@ def body_class(c):
         return 'bottom'
     if s < 0.12:
         return 'fixed'          # whites and greys: shirts' collars, socks, soles
-    if (h < 50 or h > 330) and v > 0.6 and s < 0.65:
-        return 'skin'
+    if (h < 40 or h > 340) and v >= 0.62 and s >= 0.2:
+        return 'skin'           # shoes are darker (v under 0.6) and stay 'fixed'
     return 'fixed'              # shoes, belts and the like keep their colour
 
 
@@ -321,14 +324,12 @@ def head_class(c, x, y, d):
     h, s, v = rc.hsv(c)
     if v < 0.18:
         return 'outline'
-    if s < 0.1 and v > 0.8:
-        return 'skin'           # the shine on the bald head
-    if d in ('south', 'east') and y in (14, 15) and (h < 20 or h > 330) and v < 0.6:
-        return 'brow'
-    if d in ('south', 'east') and 18 <= y <= 23 and (h < 15 or h > 345) and s >= 0.45 and v >= 0.8:
+    if (x, y) in BLUSH.get(d, ()):
         return 'blush'
-    if (h < 50 or h > 330) and v > 0.55:
-        return 'skin'
+    if s < 0.25 and v > 0.8:
+        return 'skin'           # the shine on the bald head
+    if (h < 50 or h > 330) and v > 0.35:
+        return 'skin'           # every shade of the face, down to the dark edge by the outline
     return 'fixed'
 
 
@@ -352,7 +353,7 @@ def classify(img, d, offset, layers):
                     if lc[3] and lc[:3] == c[:3]:
                         k = 'outline' if rc.hsv(c)[2] < 0.18 else cls
                         break
-            if k is None and 0 <= lx < 52 and 0 <= ly <= CHIN[d] and hp[lx, ly][3]:
+            if k is None and 0 <= lx < BW and 0 <= ly <= CHIN[d] and hp[lx, ly][3]:
                 k = head_class(c, lx, ly, d)
             if k is None:
                 k = body_class(c)
@@ -378,22 +379,58 @@ def outfit_bases(outfit):
     return {k: rc.most_common(v) for k, v in counts.items()}
 
 
+# Each hairstyle's shades by share of its pixels, lightest first: the lightest
+# fifth is the highlight (one step lighter than the buyer's colour), most is
+# the buyer's colour, the darkest is the shadow. By share rather than by how
+# light each shade is, so every hairstyle in "dark brown" is equally dark
+# brown (some came out a shade lighter, as their shading is spread differently).
+HAIR_BANDS = ((0.2, -1), (0.85, 0), (1.0, 1))
+
+
 @functools.lru_cache(maxsize=None)
-def hair_base(state):
+def hair_shades(state):
+    """rgb -> steps from the buyer's colour, for each colour of a hair state."""
     counts = {}
     for d in DIRS:
-        lay = layer(state, d)
-        for c in lay.getdata():
+        for c in layer(state, d).getdata():
             if c[3] and rc.hsv(c)[2] >= 0.18:
-                counts[c] = counts.get(c, 0) + 1
-    return rc.most_common(counts) if counts else None
+                counts[c[:3]] = counts.get(c[:3], 0) + 1
+    total, seen, out = sum(counts.values()), 0, {}
+    for c, n in sorted(counts.items(), key=lambda kv: -rc.lightness(kv[0])):
+        mid = (seen + n / 2) / total
+        seen += n
+        out[c] = next(k for limit, k in HAIR_BANDS if mid <= limit)
+    return out
+
+
+def hair_fn(state, rmp):
+    """Hair (and a beard) onto the buyer's ramp by HAIR_BANDS. A colour the
+    state doesn't have (a beard's, under a hairstyle) takes the step of the
+    state's colour nearest it in lightness."""
+    shades = hair_shades(state)
+    cols, base = rmp
+    keys = sorted(shades, key=lambda c: rc.lightness(c))
+
+    def f(col):
+        k = shades.get(col[:3])
+        if k is None:
+            L = rc.lightness(col)
+            k = shades[min(keys, key=lambda c: abs(rc.lightness(c) - L))]
+        return cols[max(0, min(len(cols) - 1, base + k))]
+    return f
 
 
 # ---------------------------------------------------------------------------
 # a whole person
 # ---------------------------------------------------------------------------
-DEFAULT_LOOK = {'skin': 'fcd6bc', 'hair': 'c49a58', 'top': '3f86de', 'bottom': '4c5274',
+DEFAULT_LOOK = {'skin': pal.ramp(['cream', 'sand', 'rose', 'plum'], 1),
+                'hair': pal.ramp(['sand', 'rose', 'plum', 'ink'], 1),
+                'top': pal.ramp(['mint', 'blue', 'indigo', 'navy'], 1),
+                'bottom': pal.ramp(['indigo', 'navy', 'ink'], 1),
                 'hairstyle': 'short', 'outfit': 'jumper', 'extras': []}
+# The blush on the cheeks, by the skin ramp's base colour: a palette colour
+# that reads as rosy on it.
+BLUSH_ON = {'sand': 'pink', 'rose': 'red', 'umber': 'red'}
 
 
 def compose(body, d, look, expr='neutral'):
@@ -426,33 +463,32 @@ def compose(body, d, look, expr='neutral'):
     return img, (dx, dy), layers
 
 
+RAMP_STEP = 18   # people's shading is softer than a prop's: shades this far apart move one colour
+
+
 def colour_fns(look):
-    """recolour functions per class for this look."""
+    """Recolour functions per class for this look: each class onto its ramp."""
     outfit = look.get('outfit', 'jumper')
     bases = outfit_bases(outfit)
     fns = {}
-    for k, key in (('skin', 'skin'), ('top', 'top'), ('bottom', 'bottom')):
+    for k in ('skin', 'top', 'bottom'):
         if k in bases:
-            fns[k] = rc.transfer(bases[k], rc.hexc(look[key]))
+            fns[k] = pal.ramp_fn(bases[k], look[k], RAMP_STEP)
     hs = HAIRSTYLES.get(look.get('hairstyle'))
-    hb = hair_base(hs) if hs else None
     beard = 'beard' in look.get('extras', []) and os.path.isdir(os.path.join(SRC, EXTRAS['beard'][0]))
-    if not hb and beard:
-        hb = hair_base(EXTRAS['beard'][0])
-    hair_to = rc.hexc(look['hair'])
-    if hb:
-        fns['hair'] = rc.transfer(hb, hair_to)
-    if 'brow' in bases:
-        # brows follow the hair: a dark shade of it
-        fns['brow'] = rc.transfer(bases['brow'], rc.mix(hair_to, (40, 24, 30, 255), 0.45))
-    skin = rc.hexc(look['skin'])
-    blush = rc.mix(skin, rc.hexc('ee5a6e'), 0.32 if rc.lightness(skin) > 65 else 0.22)
+    src = hs or (EXTRAS['beard'][0] if beard else None)
+    if src:
+        fns['hair'] = hair_fn(src, look['hair'])
+    skin_cols, skin_base = look['skin']
+    names = {pal.c(n)[:3]: n for n in list(pal.NAMES) + list(pal.PEOPLE_ONLY)}
+    blush = pal.c(BLUSH_ON.get(names.get(skin_cols[skin_base][:3]), 'pink'))
     fns['blush'] = lambda c: blush
     return fns
 
 
 def finish(img, d, offset, layers, fns):
-    return rc.recolour(img, classify(img, d, offset, layers), fns)
+    """Recolour each class onto its ramp, and everything else onto the palette."""
+    return pal.snap(rc.recolour(img, classify(img, d, offset, layers), fns), people=True)
 
 
 def place(imgs):
@@ -480,6 +516,58 @@ def strip(imgs):
     return out
 
 
+SEAT_CUT = 22   # the last row of the standing front view kept when seated: the belt, hands at the sides
+
+
+@functools.lru_cache(maxsize=None)
+def seated_body(state):
+    """Sitting cross-legged on the ground, seen from the front, as the original
+    game drew it: the standing front view down to the belt, sat on a short
+    band of crossed legs in the trousers' (or skirt's) colour, with the feet
+    poking out at each side and the hands resting on the knees. PixelLab's
+    sitting poses read as crouching at this size, and this works for every
+    outfit, since all of them share the base's skeleton."""
+    rot = load(state, 'rotations', 'south.png')
+    p = rot.load()
+    W, H = rot.size
+    out = Image.new('RGBA', rot.size, CLEAR)
+    q = out.load()
+    for y in range(SEAT_CUT + 1):
+        for x in range(W):
+            q[x, y] = p[x, y]
+
+    def common(rows, x0=0, x1=W):
+        cnt = {}
+        for y in rows:
+            for x in range(x0, x1):
+                c = p[x, y]
+                if c[3] and rc.hsv(c)[2] >= 0.18:
+                    cnt[c] = cnt.get(c, 0) + 1
+        return sorted(cnt, key=lambda c: -cnt[c])
+    xs = [x for x in range(W) if any(p[x, y][3] for y in range(SEAT_CUT - 4, SEAT_CUT + 1))]
+    x0, x1 = min(xs), max(xs)                  # the arms' outline on each side
+    hips = common(range(SEAT_CUT + 1, SEAT_CUT + 3), x0 + 3, x1 - 2)
+    lit = hips[0]
+    dark = min(hips[:3], key=rc.lightness)
+    feet = max(y for y in range(H) if any(p[x, y][3] for x in range(W)))
+    shoes = common(range(feet - 2, feet + 1))
+    shoe = shoes[0] if shoes else OUTLINE
+    top, mid = SEAT_CUT + 1, (x0 + x1) // 2
+    for y in range(top, top + 4):
+        for x in range(x0, x1 + 1):
+            if (x in (x0, x1) and y == top + 3):
+                continue                       # rounded corners
+            if x in (x0, x1) or y == top + 3:
+                q[x, y] = OUTLINE
+            elif x in (x0 + 1, x1 - 1) and y >= top + 1:
+                q[x, y] = shoe                 # the feet
+            elif y == top + 2 or (y == top and x in (mid, mid + 1)):
+                q[x, y] = dark                 # shade under the knees, and where the legs cross
+            else:
+                q[x, y] = lit
+    return out
+
+
 def sprites(look, prefix):
     """Every sprite for one person: name -> (strip image, frame count)."""
     look = {**DEFAULT_LOOK, **look}
@@ -499,7 +587,7 @@ def sprites(look, prefix):
     out[prefix + '_walk_up'] = (strip(walk['north']), 4)
     out[prefix + '_walk_right'] = (strip(walk['east']), 4)
     out[prefix + '_walk_left'] = (strip([f.transpose(Image.FLIP_LEFT_RIGHT) for f in walk['east']]), 4)
-    seated = frames(state, 'sit', 'south')[-1]
+    seated = seated_body(state)
     sit = place(make('south', [seated]) + make('south', [seated], 'blink'))
     out[prefix + '_sit'] = (strip([sit[0], sit[0], sit[0], sit[1]]), 4)
     # lying on a mat or a bed, seen from above: the standing front view, eyes shut
@@ -525,9 +613,10 @@ def sleeping_head(look):
 def contact_sheet(path, scale=4):
     """Every hairstyle on every outfit (front view), to catch clashes."""
     outfits, hairs = available(OUTFITS), available(HAIRSTYLES)
-    cell = Image.new('RGBA', (FW * len(hairs), FH * len(outfits)), (143, 211, 90, 255))
+    cell = Image.new('RGBA', (FW * len(hairs), FH * len(outfits)), pal.c('green'))
     for r, o in enumerate(outfits):
         for c, h in enumerate(hairs):
-            spr = sprites({'outfit': o, 'hairstyle': h, 'hair': '6e4630', 'top': 'd9534f'}, 'x')
+            spr = sprites({'outfit': o, 'hairstyle': h, 'hair': pal.ramp(['rose', 'plum', 'ink'], 1),
+                           'top': pal.ramp(['pink', 'red', 'plum', 'ink'], 1)}, 'x')
             cell.alpha_composite(spr['x_walk_down'][0].crop((0, 0, FW, FH)), (c * FW, r * FH))
     cell.resize((cell.width * scale, cell.height * scale), Image.NEAREST).save(path)

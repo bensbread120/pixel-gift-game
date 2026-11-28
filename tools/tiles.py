@@ -1,18 +1,21 @@
-"""Ground tiles, 32x32 and drawn 1:1: every kind of ground a map can use.
+"""Ground tiles, 16x16 at art scale (make_art.py doubles everything, so a
+tile is 32x32 in the game): every kind of ground a map can use, all in the
+palette (palette.py).
 
 Most of the ground comes from PixelLab top-down tilesets (art-src/pixellab/
 tilesets/), which are corner (Wang) sets: 16 tiles joining two terrains by
 which of a tile's four corners are which. The game instead picks one of 47
 tiles per cell by which of its eight NEIGHBOURS are the same kind (a blob
-autotile), so blob_tiles() turns a corner set into a blob set: each 32px
-tile is four 16px quarters, each cut from the corner tile whose boundary runs
-the right way, offset so the bank sits a few pixels inside the cell. Plain
-ground (grass, floor) then needs no variants, the bank never spills into the
+autotile), so blob_tiles() turns a corner set into a blob set: each 16 px
+tile is four 8 px quarters, each cut from the corner tile whose boundary runs
+the right way, offset so the bank sits a pixel or two inside the cell. Plain
+ground (grass, snow) then needs no variants, the bank never spills into the
 next cell, and inner corners (a pond's bend) get a proper curve of bank.
 
 Hedges are a tileset too (the hedge is the upper terrain, raised above the
-grass). The rest (fences, bridges, walls, stairs, the doormat) is drawn here,
-and rocks and flowerbeds are PixelLab objects stood on grass.
+grass). The rest (fences, bridges, walls, the floor, stairs, the doormat, the
+water's surface, flowers and what lies on the snow) is drawn here, and rocks
+and flowerbeds are PixelLab objects stood on the ground.
 
 A theme (summer, winter) picks which tilesets and objects the ground uses;
 GROUND says what each map character means (make_art.py writes it to
@@ -24,31 +27,32 @@ import os
 import random
 from PIL import Image
 
+import palette as pal
 import recolour as rc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TILESETS = os.path.join(ROOT, 'art-src', 'pixellab', 'tilesets')
 OBJECTS = os.path.join(ROOT, 'art-src', 'pixellab', 'objects')
-T, H = 32, 16
+T, H = 16, 8
 N_, E_, S_, W_ = 1, 2, 4, 8
-OUTLINE = (0, 0, 0, 255)
+C = pal.c
+OUTLINE = pal.INK
 CLEAR = (0, 0, 0, 0)
 
 THEMES = {
     'summer': {
         'path': 'grass_path', 'water': 'grass_water', 'meadow': 'grass_meadow',
-        'hedge': 'grass_hedge', 'rock': 'rock', 'flowerbed': 'planter', 'floor': 'floor',
-        'flowers': [(255, 255, 255), (255, 224, 102), (255, 154, 176), (199, 155, 255), (255, 122, 107)],
-        'meadow_flowers': [(255, 255, 255), (255, 106, 106), (199, 155, 255), (111, 176, 255)],
+        'hedge': 'grass_hedge', 'rock': 'rock', 'flowerbed': 'planter',
+        'flowers': ['cream', 'gold', 'pink', 'blue', 'orange'],
+        'meadow_flowers': ['cream', 'pink', 'gold', 'blue'],
     },
-    # The snowy village. The snow tile is nearly one flat colour, so plain snow
-    # gets faint drifts and sparkles, and the decorations are dry grass, twigs
-    # and bird tracks on the snow and rose hips in the frosty meadow instead of
-    # flowers; fences wear snow on their posts and rails; and snow falls
-    # outdoors ('weather' goes to ground.txt for the game).
+    # The snowy village. Plain snow gets a few drifts, and the decorations are
+    # dry grass, twigs and bird tracks on the snow and rose hips in the frosty
+    # meadow instead of flowers; fences wear snow on their posts and rails;
+    # and snow falls outdoors ('weather' goes to ground.txt for the game).
     'winter': {
         'path': 'snow_path', 'water': 'snow_water', 'meadow': 'snow_meadow',
-        'hedge': 'snow_hedge', 'rock': 'rock_snow', 'flowerbed': 'planter_snow', 'floor': 'floor',
+        'hedge': 'snow_hedge', 'rock': 'rock_snow', 'flowerbed': 'planter_snow',
         'snow': True, 'weather': 'snow',
     },
 }
@@ -57,10 +61,99 @@ THEMES = {
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+# Per tileset, palette colours swapped for others (PixelLab drew the path's
+# bank shadow in blue, which reads as water).
+SWAP = {
+    'snow_path': {'indigo': 'rose', 'blue': 'rose', 'navy': 'plum', 'deep_teal': 'plum'},
+    # the summer path was cream blotched with sand: plain sand, pebbles added below
+    'grass_path': {'cream': 'sand'},
+}
+# Per tileset, a few pebbles sprinkled on plain ground: (pebble colour,
+# ground colour, share of the ground's pixels that get one)
+SPRINKLE = {
+    'grass_path': ('cream', 'sand', 0.012),
+}
+# Per tileset, ground textures calmed down: small specks of one colour lying
+# in another are mostly removed, keeping this share of them, so plain ground
+# doesn't look busy or show its repeat. [(speck colour, ground colour,
+# share kept, biggest patch counted as a speck)]
+CALM = {
+    'snow_path': [('mint', 'cream', 0.3, 6)],
+}
+
+
+def swap(sheet, table):
+    lut = {C(a)[:3]: C(b) for a, b in table.items()}
+    out = sheet.copy()
+    p = out.load()
+    for y in range(out.height):
+        for x in range(out.width):
+            if p[x, y][3] and p[x, y][:3] in lut:
+                p[x, y] = lut[p[x, y][:3]]
+    return out
+
+
+def sprinkle(sheet, pebble, ground, share):
+    """Single pebbles on plain ground: a ground pixel whose eight neighbours are
+    all ground gets one when a hash of its place falls in `share`."""
+    out = sheet.copy()
+    p = sheet.load()
+    q = out.load()
+    g = C(ground)[:3]
+    for y in range(1, sheet.height - 1):
+        for x in range(1, sheet.width - 1):
+            if all(p[x + dx, y + dy][3] and p[x + dx, y + dy][:3] == g for dx in (-1, 0, 1) for dy in (-1, 0, 1))                     and (x * 7919 + y * 104729 + x * y * 31) % 1000 < share * 1000:
+                q[x, y] = C(pebble)
+    return out
+
+
+def calm(sheet, speck, ground, keep, biggest=6):
+    """Remove most small specks: each patch of `speck` pixels (a colour, or a
+    tuple of colours taken together; joined side to side) of up to `biggest`
+    pixels, lying wholly in `ground`, stays only if a hash of its place falls
+    in the `keep` share. Bigger patches (a bank's edge) are never touched."""
+    out = sheet.copy()
+    p = out.load()
+    W, Hh = out.size
+    specks = {C(n)[:3] for n in ((speck,) if isinstance(speck, str) else speck)}
+    g = C(ground)[:3]
+    seen = set()
+    for y0 in range(Hh):
+        for x0 in range(W):
+            if (x0, y0) in seen or not p[x0, y0][3] or p[x0, y0][:3] not in specks:
+                continue
+            patch, todo, ok = [], [(x0, y0)], True
+            seen.add((x0, y0))
+            while todo:
+                x, y = todo.pop()
+                patch.append((x, y))
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    xx, yy = x + dx, y + dy
+                    if not (0 <= xx < W and 0 <= yy < Hh):
+                        continue
+                    c = p[xx, yy]
+                    if c[3] and c[:3] in specks:
+                        if (xx, yy) not in seen:
+                            seen.add((xx, yy))
+                            todo.append((xx, yy))
+                    elif not c[3] or c[:3] != g:
+                        ok = False
+            if ok and len(patch) <= biggest and (x0 * 7919 + y0 * 104729) % 100 >= keep * 100:
+                for x, y in patch:
+                    p[x, y] = C(ground)
+    return out
+
+
 @functools.lru_cache(maxsize=None)
 def wang(name):
     """corner tuple (NW, NE, SW, SE), each 'L' lower or 'U' upper -> tile image."""
-    sheet = Image.open(os.path.join(TILESETS, name + '.png')).convert('RGBA')
+    sheet = pal.snap(Image.open(os.path.join(TILESETS, name + '.png')))
+    if name in SWAP:
+        sheet = swap(sheet, SWAP[name])
+    for rule in CALM.get(name, []):
+        sheet = calm(sheet, *rule)
+    if name in SPRINKLE:
+        sheet = sprinkle(sheet, *SPRINKLE[name])
     with open(os.path.join(TILESETS, name + '.json')) as f:
         meta = json.load(f)
     tiles = {}
@@ -73,7 +166,7 @@ def wang(name):
 
 @functools.lru_cache(maxsize=None)
 def obj(name):
-    return Image.open(os.path.join(OBJECTS, name + '.png')).convert('RGBA')
+    return pal.snap(Image.open(os.path.join(OBJECTS, name + '.png')))
 
 
 NE_, SE_, SW_, NW_ = 16, 32, 64, 128
@@ -96,14 +189,14 @@ def blob_mask(m):
 BLOB_MASKS = [m for m in range(256) if blob_mask(m) == m]
 
 
-def blob_tiles(name, margin=4, region='L'):
+def blob_tiles(name, margin=2, region='L'):
     """47 blob autotiles for the `region` terrain ('L' lower, 'U' upper) of a
     corner tileset, one per mask in BLOB_MASKS (N, E, S, W, NE, SE, SW, NW
-    bits of same-kind neighbours). Each 32px tile is four 16px quarters, and
-    each quarter depends on its two sides and the diagonal between them: an
-    outer corner, an edge either way, an inner corner (both sides join but
-    the diagonal doesn't: cut round the middle of a three-corner tile), or
-    plain ground. Edges are offset so the bank sits `margin` px inside the cell."""
+    bits of same-kind neighbours). Each tile is four quarters, and each
+    quarter depends on its two sides and the diagonal between them: an outer
+    corner, an edge either way, an inner corner (both sides join but the
+    diagonal doesn't: cut round the middle of a three-corner tile), or plain
+    ground. Edges are offset so the bank sits `margin` px inside the cell."""
     wt = wang(name)
     R, O = region, 'U' if region == 'L' else 'L'
     a, b = H - margin, margin
@@ -143,116 +236,130 @@ def put(img, x, y, c):
         img.putpixel((int(x), int(y)), tuple(c[:3]) + (255,))
 
 
-def shade(c, t):
-    return rc.mix(c + (255,) if len(c) == 3 else c, (38, 30, 72, 255), t) if t > 0 else rc.mix(c + (255,) if len(c) == 3 else c, (255, 246, 196, 255), -t)
+def shadow_at(img, x, y):
+    """Darken one pixel a palette step: a shadow on the ground."""
+    if 0 <= x < img.width and 0 <= y < img.height:
+        img.putpixel((x, y), pal.darker(img.getpixel((x, y))))
 
 
-def flower_tile(base, seed, colours, count=3):
-    """Grass with a few little flowers: a plus of petals round a yellow middle."""
+def flower_tile(base, seed, colours, count=2):
+    """Grass with a few little flowers: four petals round a gold middle."""
     rnd = random.Random(seed)
     t = base.copy()
     spots = []
     for _ in range(count):
         for _try in range(30):
-            x, y = rnd.randrange(3, T - 4), rnd.randrange(3, T - 4)
-            if all(abs(x - a) + abs(y - b) > 7 for a, b in spots):
+            x, y = rnd.randrange(2, T - 2), rnd.randrange(2, T - 3)
+            if all(abs(x - a) + abs(y - b) > 5 for a, b in spots):
                 spots.append((x, y))
                 break
     for x, y in spots:
-        col = rnd.choice(colours)
-        dark = shade(col, 0.35)
-        put(t, x + 1, y + 2, shade(t.getpixel((x + 1, y + 2)), 0.3))      # a little shadow
-        put(t, x, y + 2, shade(t.getpixel((x, y + 2)), 0.3))
+        col = C(rnd.choice(colours))
+        shadow_at(t, x + 1, y + 2)
         for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
             put(t, x + dx, y + dy, col)
-        put(t, x + 1, y + 1, dark)
-        put(t, x, y, (255, 214, 90))
+        put(t, x, y, C('gold') if col != C('gold') else C('orange'))
     return t
 
 
 def stand(base, thing, shadow=True, dy=0):
-    """A small object stood on a ground tile, bottom-centred, with a soft shadow."""
+    """A small object stood on a ground tile, bottom-centred, with a shadow."""
     t = base.copy()
     bb = thing.getbbox()
     o = thing.crop(bb)
-    x0, y0 = (T - o.width) // 2, T - o.height - 1 + dy
+    x0, y0 = (T - o.width) // 2, T - o.height + dy
     if shadow:
-        cx, cy, rx, ry = T / 2 + 1, T - 3 + dy, o.width / 2, 3
+        cx, cy, rx, ry = T / 2 + 0.5, T - 1.5 + dy, o.width / 2, 1.6
         for y in range(T):
             for x in range(T):
                 if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1:
-                    t.putpixel((x, y), rc.mix(t.getpixel((x, y)), (30, 40, 60, 255), 0.3))
+                    shadow_at(t, x, y)
     t.alpha_composite(o, (x0, max(0, y0)))
     return t
 
 
 # ---------------------------------------------------------------------------
-# snow: plain snow's faint texture, and what lies on it
+# snow: plain snow's drifts, and what lies on it
 # ---------------------------------------------------------------------------
-SNOW_SHADE, SNOW_LIGHT, SNOW_DOT, SPARKLE = (206, 223, 246), (244, 249, 255), (178, 204, 236), (255, 255, 255)
-DRY_GRASS = [(148, 126, 87), (173, 147, 98), (211, 190, 136)]
-TWIG = [(72, 60, 55), (103, 85, 74)]
-BERRY = [(130, 30, 44), (200, 46, 52), (246, 120, 104)]
+SNOW, SNOW_SHADE = C('cream'), C('mint')
+DRY_GRASS = [C('rose'), C('sand')]
+TWIG = [C('plum'), C('rose')]
 
 
 def snow_tiles(base):
-    """Four looks of plain snow: as it is, with drifts (a little ridge, lit on
-    top and shaded below), with sparkles, and with both."""
+    """Four looks of plain snow: as it is, mirrored, and with a little drift
+    (a ridge lit on top, shaded below)."""
     def drift(t, x, y, n):
         for i in range(n):
             put(t, x + i, y, SNOW_SHADE)
         for i in range(1, n - 1):
-            put(t, x + i, y - 1, SNOW_LIGHT)
-    out = [base.copy() for _ in range(4)]
-    drift(out[1], 5, 9, 7)
-    drift(out[1], 18, 24, 6)
-    for x, y in ((8, 5), (24, 14), (13, 26)):
-        put(out[2], x, y, SPARKLE)
-    drift(out[3], 13, 16, 8)
-    put(out[3], 5, 26, SPARKLE)
-    put(out[3], 26, 6, SPARKLE)
+            put(t, x + i, y - 1, SNOW)
+    out = flips(base)
+    out[1] = out[1].copy()
+    drift(out[1], 3, 5, 4)
+    out[3] = out[3].copy()
+    drift(out[3], 8, 11, 5)
     return out
 
 
 def tuft(t, x, y):
     """Dry grass poking up through the snow, rooted at (x, y)."""
-    for dx in range(-2, 4):
+    for dx in (-1, 0, 1, 2):
         put(t, x + dx, y + 1, SNOW_SHADE)
-    for bx, h, lean in ((-2, 3, -1), (0, 5, 0), (2, 4, 1), (1, 2, 0)):
+    for bx, h in ((-1, 2), (0, 3), (1, 2)):
         for k in range(h):
-            col = DRY_GRASS[0] if k == 0 else DRY_GRASS[2] if k == h - 1 else DRY_GRASS[1]
-            put(t, x + bx + (lean if k >= h // 2 else 0), y - k, col)
+            put(t, x + bx, y - k, DRY_GRASS[1] if k == h - 1 else DRY_GRASS[0])
 
 
 def twig(t, x, y):
     """A fallen twig with a fork, and its shadow."""
-    stick = [(0, 0), (1, 0), (2, -1), (3, -1), (4, -2), (5, -2), (6, -3)]
+    stick = [(0, 0), (1, 0), (2, -1), (3, -1), (4, -2)]
     for dx, dy in stick:
         put(t, x + dx, y + dy + 1, SNOW_SHADE)
-    for dx, dy in stick + [(3, -2), (3, -3)]:
-        put(t, x + dx, y + dy, TWIG[1])
-    put(t, x, y, TWIG[0])
+    for dx, dy in stick + [(2, -2)]:
+        put(t, x + dx, y + dy, TWIG[0])
 
 
 def tracks(t, x, y):
-    """A bird's footprints hopping across: three toes forward, one back."""
-    for i in range(4):
-        px, py = x + i * 5, y - i * 3 + (2 if i % 2 else 0)
-        for dx, dy in ((-1, -1), (1, -1), (0, 0), (0, 1)):
-            put(t, px + dx, py + dy, SNOW_DOT)
+    """A bird's footprints hopping across."""
+    for i in range(3):
+        px, py = x + i * 4, y - i * 2 + (1 if i % 2 else 0)
+        put(t, px - 1, py - 1, SNOW_SHADE)
+        put(t, px + 1, py - 1, SNOW_SHADE)
+        put(t, px, py, SNOW_SHADE)
 
 
 def snow_decor(base, variant):
     """Plain snow with something on it (the winter version of FLOWERS)."""
     t = base.copy()
     if variant == 0:
-        tuft(t, 9, 12)
-        tuft(t, 22, 25)
+        tuft(t, 4, 6)
+        tuft(t, 11, 12)
     elif variant == 1:
-        tuft(t, 21, 11)
-        twig(t, 6, 24)
+        tuft(t, 10, 5)
+        twig(t, 3, 12)
     else:
-        tracks(t, 7, 22)
+        tracks(t, 3, 11)
+    return t
+
+
+def frosty_meadow(base, seed):
+    """The frosty meadow: plain snow with a tuft or two of dry grass poking
+    through. (PixelLab's frosty meadow was a dense carpet of stems, too busy
+    for the picnic field.) It's the same snow as plain snow, so it needs no
+    edges, and in winter the game picks its tiles at random (ground())
+    instead of by their neighbours, so the tufts don't line up in a grid."""
+    rnd = random.Random(seed)
+    t = base.copy()
+    spots = []
+    for _ in range(rnd.choice((0, 1, 1, 2))):
+        for _try in range(30):
+            x, y = rnd.randrange(2, T - 3), rnd.randrange(4, T - 2)
+            if all(abs(x - a) + abs(y - b) > 6 for a, b in spots):
+                spots.append((x, y))
+                break
+    for x, y in spots:
+        tuft(t, x, y)
     return t
 
 
@@ -263,81 +370,66 @@ def rosehips(base, seed, count=2):
     spots = []
     for _ in range(count):
         for _try in range(30):
-            x, y = rnd.randrange(4, T - 5), rnd.randrange(5, T - 5)
-            if all(abs(x - a) + abs(y - b) > 9 for a, b in spots):
+            x, y = rnd.randrange(2, T - 3), rnd.randrange(2, T - 4)
+            if all(abs(x - a) + abs(y - b) > 6 for a, b in spots):
                 spots.append((x, y))
                 break
     for x, y in spots:
-        for k in range(1, 4):   # a stem, and its shadow
-            put(t, x, y + k, TWIG[1])
-        put(t, x + 1, y + 4, shade(t.getpixel((x + 1, y + 4)), 0.3))
-        for bx, by in ((-1, -1), (1, 0)):   # two berries, lit at the top left
-            put(t, x + bx, y + by, BERRY[2])
-            put(t, x + bx + 1, y + by, BERRY[1])
-            put(t, x + bx, y + by + 1, BERRY[1])
-            put(t, x + bx + 1, y + by + 1, BERRY[0])
+        put(t, x, y + 1, TWIG[0])
+        put(t, x, y + 2, TWIG[0])
+        put(t, x - 1, y, C('pink'))
+        put(t, x + 1, y, C('red'))
     return t
 
 
 # ---------------------------------------------------------------------------
 # drawn pieces
 # ---------------------------------------------------------------------------
-WOOD = [(106, 64, 48), (150, 96, 60), (196, 140, 86), (226, 178, 116), (246, 214, 158)]
+WOOD = [C('ink'), C('plum'), C('rose'), C('sand'), C('cream')]   # dark to light
 
 
 def fence(base, mask, snowy=False):
-    """A wooden rail fence along its neighbours, on grass: posts and two rails.
-    In winter, snow lies along the rails and on top of each post."""
+    """A wooden rail fence along its neighbours: posts and two rails, with
+    their shadow. In winter, snow lies along the rails and on each post."""
     t = base.copy()
     horiz = bool(mask & (E_ | W_)) or not mask & (N_ | S_)
     vert = bool(mask & (N_ | S_))
-    # a rail's rows (across it), from the outline on top to the outline below
-    rail = (OUTLINE, SNOW_LIGHT, SNOW_SHADE, WOOD[1], OUTLINE) if snowy else (OUTLINE, WOOD[3], WOOD[2], WOOD[1], OUTLINE)
+    # a rail's rows, from the outline on top to the outline below
+    rail = (OUTLINE, SNOW, WOOD[2], OUTLINE) if snowy else (OUTLINE, WOOD[3], WOOD[2], OUTLINE)
 
     def rail_h(x0, x1, y):
         for x in range(x0, x1 + 1):
             for k, c in enumerate(rail):
                 put(t, x, y + k, c)
-            for k in (5, 6):   # its shadow on the grass
-                put(t, x, y + k, shade(t.getpixel((x, y + k)), 0.28))
+            shadow_at(t, x, y + 4)
 
     def rail_v(y0, y1, x):
         for y in range(y0, y1 + 1):
             for k, c in enumerate(rail):
                 put(t, x + k, y, c)
-            put(t, x + 5, y, shade(t.getpixel((x + 5, y)), 0.28))
+            shadow_at(t, x + 4, y)
 
     if horiz:
-        x0 = 0 if mask & W_ else 12
-        x1 = T - 1 if mask & E_ else 19
-        rail_h(x0, x1, 9)
-        rail_h(x0, x1, 17)
+        rail_h(0 if mask & W_ else 6, T - 1 if mask & E_ else 9, 4)
+        rail_h(0 if mask & W_ else 6, T - 1 if mask & E_ else 9, 8)
     if vert:
-        y0 = 0 if mask & N_ else 8
-        y1 = T - 1 if mask & S_ else 26
-        rail_v(y0, y1, 13)
-    # the post: a little cylinder, lit on the left, with a cap
-    for y in range(26, 30):
-        for x in range(13, 22):
-            put(t, x, y, shade(t.getpixel((x, y)), 0.3))
-    for y in range(4, 27):
-        for x in range(12, 20):
-            if x in (12, 19) or y == 26:
-                put(t, x, y, OUTLINE)
-            else:
-                put(t, x, y, WOOD[4] if x == 13 else WOOD[3] if x < 16 else WOOD[2] if x < 18 else WOOD[1])
-    for x in range(12, 20):
-        put(t, x, 3, OUTLINE)
-    for x in range(13, 19):
-        put(t, x, 4, WOOD[4])
-    if snowy:   # a cap of snow on the post, lit on the left
-        for x in range(13, 19):
-            put(t, x, 1, OUTLINE)
-        for x in range(12, 20):
-            put(t, x, 2, OUTLINE if x in (12, 19) else SNOW_LIGHT)
-            put(t, x, 3, OUTLINE if x in (12, 19) else SNOW_LIGHT if x < 16 else SNOW_SHADE)
-        for x in range(13, 19):
-            put(t, x, 4, SNOW_SHADE)
+        rail_v(0 if mask & N_ else 4, T - 1 if mask & S_ else 13, 6)
+    # the post, lit on the left, with its shadow
+    for x in range(7, 11):
+        shadow_at(t, x, 14)
+    for y in range(2, 14):
+        for x in range(6, 10):
+            put(t, x, y, OUTLINE if x in (6, 9) or y == 13 else WOOD[3] if x == 7 else WOOD[2])
+    for x in range(6, 10):
+        put(t, x, 1, OUTLINE)
+    put(t, 7, 2, WOOD[4])
+    put(t, 8, 2, WOOD[3])
+    if snowy:
+        for x in range(6, 10):
+            put(t, x, 0, OUTLINE)
+            put(t, x, 1, OUTLINE if x in (6, 9) else SNOW)
+        put(t, 7, 2, SNOW)
+        put(t, 8, 2, SNOW_SHADE)
     return t
 
 
@@ -349,180 +441,154 @@ def bridge(water, horizontal, mask):
         near, far = not mask & N_, not mask & S_
     else:
         near, far = not mask & W_, not mask & E_
-    lo = 3 if near else 0
-    hi = T - 5 if far else T - 1
+    lo = 1 if near else 0
+    hi = T - 3 if far else T - 1
     for y in range(T):
         for x in range(T):
             along, across = (x, y) if horizontal else (y, x)
             if lo <= across <= hi:
-                k = along % 6
-                col = WOOD[3] if k in (1, 2) else WOOD[2] if k in (3, 4) else WOOD[1] if k == 5 else WOOD[4]
+                k = along % 4
+                col = WOOD[1] if k == 3 else WOOD[2] if k == 2 else WOOD[3]
                 if near and across == lo or far and across == hi:
-                    col = OUTLINE[:3]
+                    col = OUTLINE
                 elif near and across == lo + 1:
-                    col = WOOD[4]
-                elif far and across == hi - 1:
-                    col = WOOD[0]
-                t.putpixel((x, y), col + (255,))
-            elif far and across in (hi + 1, hi + 2):
-                t.putpixel((x, y), rc.mix(t.getpixel((x, y)), (20, 40, 90, 255), 0.45))
+                    col = WOOD[4] if k != 3 else WOOD[2]
+                t.putpixel((x, y), col)
+            elif far and across == hi + 1:
+                t.putpixel((x, y), pal.darker(t.getpixel((x, y))))
     return t
 
 
-WALLPAPER, WALLPAPER_D, TRIM = (251, 236, 202), (236, 213, 164), (122, 78, 52)
+def floor_tile(seed):
+    """Wooden floorboards: rows of boards 4 px wide with a dark gap between
+    rows, one joint per row (staggered) and a short lit streak of grain.
+    Seeds put the joints and grain in different places; every variant tiles
+    with every other."""
+    rnd = random.Random(seed)
+    t = Image.new('RGBA', (T, T), WOOD[2])
+    joints = [(row + seed) % 2 == 0 for row in range(T // 4)]   # boards run across two tiles
+    for row in range(T // 4):
+        y0 = row * 4
+        for x in range(T):
+            put(t, x, y0 + 3, WOOD[1])
+        if joints[row]:
+            joint = (row * 5 + seed * 7 + rnd.randrange(4)) % T
+            for y in range(y0, y0 + 3):
+                put(t, joint, y, WOOD[1])
+        if rnd.random() < 0.3:   # now and then a lit streak of grain
+            gx = rnd.randrange(T)
+            put(t, gx, y0 + 1, WOOD[3])
+            put(t, (gx + 1) % T, y0 + 1, WOOD[3])
+    return t
+
+
+WALLPAPER, WALLPAPER_D = C('cream'), C('sand')
 
 
 def wall(window=False, snowy=False):
-    """The back wall, face on: a dark cornice, striped wallpaper, a lit wooden
-    wainscot. In winter the window shows a pale sky with snow falling, snow
-    banked in the corners of the panes and along the sill."""
+    """The back wall, face on: a dark cornice, striped wallpaper and a wooden
+    wainscot. The window has curtains; in winter it shows a pale sky with
+    snow falling, and snow banked along the bottom of the panes and the sill."""
     t = Image.new('RGBA', (T, T))
     for y in range(T):
         for x in range(T):
-            col = WALLPAPER_D if x % 8 in (2, 3) else WALLPAPER
-            if y >= 16:
-                col = shade(col, 0.04 + (y - 16) * 0.006)[:3]
-            t.putpixel((x, y), col + (255,))
-    for y in range(0, 4):
-        for x in range(T):
-            t.putpixel((x, y), shade(TRIM, 0.2))
-    for x in range(T):
-        t.putpixel((x, 4), TRIM + (255,))
-        t.putpixel((x, 5), shade(WALLPAPER, 0.18))
-        t.putpixel((x, 6), shade(WALLPAPER, 0.08))
-    for y in range(T - 10, T):
-        for x in range(T):
-            t.putpixel((x, y), WOOD[1] + (255,))
-    for x in range(T):
-        t.putpixel((x, T - 10), WOOD[3] + (255,))
-        t.putpixel((x, T - 9), WOOD[2] + (255,))
-        t.putpixel((x, T - 1), WOOD[0] + (255,))
-    for x in range(0, T, 16):
-        for y in range(T - 7, T - 2):
-            t.putpixel((x + 7, y), WOOD[0] + (255,))
+            col = WALLPAPER_D if x % 4 == 1 else WALLPAPER
+            if y <= 1:
+                col = WOOD[1]
+            elif y == 2:
+                col = WOOD[2]
+            elif y >= 11:
+                col = WOOD[3] if y == 11 else WOOD[0] if y == 15 else WOOD[2]
+                if y in (13, 14) and x % 8 == 3:
+                    col = WOOD[1]
+            t.putpixel((x, y), col)
     if window:
-        frame, frame_d, glass = (251, 251, 246), (207, 202, 216), (143, 208, 242)
-        for y in range(6, 23):
-            for x in range(6, 26):
-                t.putpixel((x, y), frame + (255,))
-        for y in range(8, 21):
-            for x in range(8, 24):
-                t.putpixel((x, y), glass + (255,))
-        for x in range(8, 24):
-            t.putpixel((x, 8), (90, 160, 208, 255))
-        for y in range(8, 21):
-            t.putpixel((8, y), (90, 160, 208, 255))
-        for (x, y) in ((11, 11), (12, 10), (13, 11), (18, 15), (19, 14)):
-            t.putpixel((x, y), (230, 247, 255, 255))
-        for y in range(8, 21):
-            t.putpixel((16, y), frame + (255,))
-        for x in range(8, 24):
-            t.putpixel((x, 14), frame + (255,))
-        for y in range(6, 23):
-            t.putpixel((25, y), frame_d + (255,))
-        for x in range(6, 26):
-            t.putpixel((x, 22), frame_d + (255,))
-        for y in range(22, 25):
-            for x in range(4, 28):
-                t.putpixel((x, y), (WOOD[3] if y == 22 else WOOD[2]) + (255,))
+        glass, glass_d = (C('mint'), C('teal')) if not snowy else (C('cream'), C('mint'))
+        for y in range(3, 11):
+            for x in range(3, 13):
+                frame = x in (3, 12) or y in (3, 10) or x == 7 or y == 6
+                col = WOOD[3] if frame else glass_d if (x + y) % 5 == 0 and not snowy else glass
+                t.putpixel((x, y), col)
+        for x in range(2, 14):   # the sill
+            t.putpixel((x, 10), WOOD[3])
+            t.putpixel((x, 11), WOOD[1])
         if snowy:
-            for y in range(9, 21):   # a paler, wintry sky behind the glass
-                for x in range(9, 24):
-                    if t.getpixel((x, y))[:3] == glass:
-                        t.putpixel((x, y), (198, 222, 242, 255))
-            for x, y in ((10, 10), (13, 16), (19, 9), (21, 12), (11, 19), (18, 18), (22, 17)):
-                t.putpixel((x, y), (255, 255, 255, 255))   # flakes
-            for x0, x1 in ((9, 15), (17, 23)):   # snow banked along the bottom of each pane
-                for x in range(x0, x1 + 1):
-                    t.putpixel((x, 13), SNOW_LIGHT + (255,))
-                    t.putpixel((x, 20), SNOW_LIGHT + (255,))
-                t.putpixel((x0, 12), SNOW_LIGHT + (255,))
-                t.putpixel((x0, 19), SNOW_LIGHT + (255,))
-            for x in range(4, 28):   # and on the sill
-                t.putpixel((x, 22), SNOW_LIGHT + (255,))
-        for x0 in (3, 24):   # curtains, lit on the left
-            for y in range(6, 21):
-                for x in range(x0, x0 + 5):
-                    c = (238, 142, 160) if x < x0 + 3 else (200, 100, 120)
-                    t.putpixel((x, y), c + (255,))
-            t.putpixel((x0, 6), (255, 184, 196, 255))
+            for x, y in ((5, 4), (10, 5), (4, 8), (9, 8)):
+                t.putpixel((x, y), C('mint'))       # flakes against the pale sky
+            for x in range(2, 14):
+                t.putpixel((x, 10), SNOW)
+        for x0 in (1, 12):   # curtains
+            for y in range(3, 10):
+                for x in range(x0, x0 + 3):
+                    t.putpixel((x, y), C('pink') if x == x0 else C('red'))
     return t
 
 
 def stairs(down):
-    t = Image.new('RGBA', (T, T), (WOOD[0] if down else WOOD[2]) + (255,))
+    t = Image.new('RGBA', (T, T), WOOD[1] if down else WOOD[2])
     for step in range(4):
-        y = step * 8
-        col = rc.mix((58, 42, 34, 255), WOOD[2] + (255,), step / 4) if down else rc.mix(WOOD[3] + (255,), WOOD[1] + (255,), step / 4)
-        for x in range(2, T - 2):
-            t.putpixel((x, y), shade(col, -0.2))
-            for k in range(1, 6):
-                t.putpixel((x, y + k), col)
-            t.putpixel((x, y + 6), shade(col, 0.2))
-            t.putpixel((x, y + 7), shade(col, 0.4))
+        y = step * 4
+        lit = WOOD[[1, 2, 2, 3][step]] if down else WOOD[[3, 3, 2, 2][step]]
+        for x in range(1, T - 1):
+            t.putpixel((x, y), WOOD[4] if not down and step == 0 else lit)
+            t.putpixel((x, y + 1), lit)
+            t.putpixel((x, y + 2), WOOD[1] if lit != WOOD[1] else WOOD[0])
+            t.putpixel((x, y + 3), WOOD[0])
     for y in range(T):
-        for x in (0, 1, T - 2, T - 1):
-            t.putpixel((x, y), (WOOD[0] if x in (0, T - 1) else WOOD[1]) + (255,))
+        for x in (0, T - 1):
+            t.putpixel((x, y), WOOD[0])
     return t
 
 
 def doormat(floor, mask):
     """A coir doormat; side by side, mats join into one long one."""
     t = floor.copy()
-    x0 = 0 if mask & W_ else 4
-    x1 = T - 1 if mask & E_ else T - 5
-    for y in range(8, 26):
+    x0 = 0 if mask & W_ else 2
+    x1 = T - 1 if mask & E_ else T - 3
+    for y in range(4, 13):
         for x in range(x0, x1 + 1):
-            edge = y in (8, 25) or (x == x0 and not mask & W_) or (x == x1 and not mask & E_)
-            t.putpixel((x, y), (122, 82, 52, 255) if edge else ((185, 133, 82, 255) if x % 3 else (162, 112, 63, 255)))
-    for x in range(x0 + 1, x1 + 2):   # its shadow on the boards
-        if x < T:
-            t.putpixel((x, 26), rc.mix(t.getpixel((x, 26)), (40, 24, 20, 255), 0.35))
+            edge = y in (4, 12) or (x == x0 and not mask & W_) or (x == x1 and not mask & E_)
+            t.putpixel((x, y), C('plum') if edge else (C('sand') if x % 2 else C('rose')))
+    for x in range(x0 + 1, min(T, x1 + 2)):   # its shadow on the boards
+        t.putpixel((x, 13), WOOD[1])
     return t
 
 
 # ---------------------------------------------------------------------------
 # water: one seamless surface under the PixelLab banks, in two frames
 # ---------------------------------------------------------------------------
-# PixelLab's water differs from tile to tile (its big sky reflections most of
-# all), so cut into blob quarters it showed seams, white triangles chopped off
-# at the banks, and a pattern repeating every 16 px. So only the banks come
-# from PixelLab: every pixel of water is replaced by one seamless 32 px
-# surface drawn here, the same in every tile, and the water along every bank
-# gets the same two-pixel shadow. The second frame moves the little wave
-# crests a pixel and changes their shape, so the water ripples in place.
+# PixelLab's water differs from tile to tile, so cut into blob quarters it
+# shows seams. So only the banks come from PixelLab: every pixel of water is
+# replaced by one seamless surface drawn here, the same in every tile, and
+# the water along every bank gets the same shadow. The second frame moves the
+# little wave crests a pixel, so the water ripples in place.
 WATER_LOOK = {
-    'grass_water': {'deep': (56, 148, 238), 'base': (79, 169, 252), 'swell': (110, 186, 253),
-                    'crest': (170, 215, 254), 'glint': (240, 249, 255), 'rim': (36, 118, 212), 'rim2': (54, 142, 236)},
-    'snow_water': {'deep': (42, 72, 110), 'base': (54, 85, 125), 'swell': (68, 100, 140),
-                   'crest': (100, 138, 178), 'glint': (184, 210, 236), 'rim': (30, 52, 86), 'rim2': (40, 67, 104)},
+    'grass_water': {'deep': 'indigo', 'base': 'blue', 'crest': 'mint', 'glint': 'cream', 'rim': 'navy'},
+    'snow_water': {'deep': 'navy', 'base': 'deep_teal', 'crest': 'teal', 'glint': 'mint', 'rim': 'ink'},
 }
-# Little waves (x, y, width) on the 32 px surface: a darker trough with a lit
-# crest above it, scattered unevenly so the repeat doesn't show as a grid;
-# and glints (x, y). They wrap round the tile's edges, so it stays seamless.
-WAVES = [(1, 5, 7), (17, 2, 5), (11, 11, 6), (24, 14, 7), (3, 19, 5), (15, 23, 8), (27, 27, 5), (7, 30, 4)]
-GLINTS = [(22, 8), (8, 25), (29, 20)]
+# Little waves (x, y, width): a darker trough with a lit crest above it,
+# scattered unevenly so the repeat doesn't show as a grid; and glints (x, y).
+# They wrap round the tile's edges, so it stays seamless.
+WAVES = [(1, 3, 4), (9, 1, 3), (5, 7, 3), (12, 8, 4), (2, 12, 4), (10, 14, 3)]
+GLINTS = [(13, 4), (6, 11)]
 
 
 def water_surface(look, frame):
-    """32x32 open water that tiles with itself. On the second frame each
-    crest has slid a pixel along its trough (alternate waves each way) and
-    the glints have moved, so the water ripples in place."""
-    t = Image.new('RGBA', (T, T), look['base'] + (255,))
+    """Open water that tiles with itself. On the second frame each crest has
+    slid a pixel along its trough (alternate waves each way) and the glints
+    have moved, so the water ripples in place."""
+    L = {k: C(v) for k, v in look.items()}
+    t = Image.new('RGBA', (T, T), L['base'])
     p = t.load()
     for i, (x, y, w) in enumerate(WAVES):
         for k in range(w):
-            p[(x + k) % T, y] = look['deep'] + (255,)
+            p[(x + k) % T, y] = L['deep']
         shift = (1 if i % 2 == 0 else -1) if frame else 0
         for k in range(1, w - 1):
-            p[(x + k + shift) % T, (y - 1) % T] = look['swell'] + (255,)
-        for k in range(2, w - 2):
-            p[(x + k + shift) % T, (y - 1) % T] = look['crest'] + (255,)
+            p[(x + k + shift) % T, (y - 1) % T] = L['crest']
     for i, (x, y) in enumerate(GLINTS):
         if (i + frame) % 2 == 0:   # glints come and go
-            p[x, y] = look['glint'] + (255,)
-            p[(x + 1) % T, y] = look['crest'] + (255,)
-            p[(x - 1) % T, y] = look['crest'] + (255,)
+            p[x, y] = L['glint']
     return t
 
 
@@ -532,7 +598,7 @@ def water_mask(tile, name):
     brown bank and the snow never count)."""
     wpal = {c[:3] for c in plain(name, 'L').getdata()}
     gpal = {c[:3] for c in plain(name, 'U').getdata()}
-    near = lambda c, pal: min(sum((a - b) ** 2 for a, b in zip(c, q)) for q in pal) ** 0.5
+    near = lambda c, pal_: min(sum((a - b) ** 2 for a, b in zip(c, q)) for q in pal_) ** 0.5
     p = tile.load()
     out = set()
     for y in range(T):
@@ -542,22 +608,21 @@ def water_mask(tile, name):
                 continue
             h, s, v = rc.hsv(c)
             dw = near(c[:3], wpal)
-            if (dw < 75 and dw < near(c[:3], gpal) and 175 <= h <= 245) or \
-               (190 <= h <= 240 and s > 0.35 and v < 0.75):   # the dark water PixelLab draws under a bank
+            if (dw < 75 and dw < near(c[:3], gpal) and 175 <= h <= 255) or \
+               (190 <= h <= 255 and s > 0.35 and v < 0.75):   # the dark water PixelLab draws under a bank
                 out.add((x, y))
     return out
 
 
-def water_tiles(name, margin=4):
+def water_tiles(name, margin=2):
     """The 47 blob tiles of water, as (first frame, second frame): PixelLab's
-    banks around the surface drawn here."""
+    banks around the surface drawn here, with a one-pixel shadow along them."""
     look = WATER_LOOK[name]
     surface = [water_surface(look, f).load() for f in (0, 1)]
     frames = ([], [])
     for m, tile in zip(BLOB_MASKS, blob_tiles(name, margin, 'L')):
         wet = water_mask(tile, name)
-        # how far each water pixel is from the bank (out past the tile's edge
-        # it's water where that side joins the next cell of water)
+
         def dry(x, y):
             if 0 <= x < T and 0 <= y < T:
                 return (x, y) not in wet
@@ -566,19 +631,12 @@ def water_tiles(name, margin=4):
             if y >= T:
                 return not m & S_
             return not m & (W_ if x < 0 else E_)
-        dist = {}
-        for x, y in wet:
-            for d in (1, 2):
-                if any(dry(x + dx * d, y + dy * d) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))) or \
-                   (d == 2 and any(dry(x + dx, y + dy) for dx, dy in ((1, 1), (-1, 1), (1, -1), (-1, -1)))):
-                    dist[(x, y)] = d
-                    break
+        rim = {(x, y) for x, y in wet if any(dry(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
         for f in (0, 1):
             t = tile.copy()
             q = t.load()
             for x, y in wet:
-                d = dist.get((x, y))
-                q[x, y] = look['rim'] + (255,) if d == 1 else look['rim2'] + (255,) if d == 2 else surface[f][x, y]
+                q[x, y] = C(look['rim']) if (x, y) in rim else surface[f][x, y]
             frames[f].append(t)
     return frames
 
@@ -587,12 +645,11 @@ def water_tiles(name, margin=4):
 # all ground tiles for a theme, in atlas order
 # ---------------------------------------------------------------------------
 def snowy_rock(rock):
-    """The rock sits in a hollow of snow instead of on a dark patch of earth:
-    the warm greys and the brown rim round its base (its cool greys are rock)."""
+    """The rock sits in a hollow of snow instead of on a dark patch of earth."""
     def earth(c, x, y):
         h, s, v = rc.hsv(c)
-        return y >= rock.height // 2 and (h >= 275 or h <= 45) and s < 0.4 and v < 0.7
-    return rc.to_snow(rock, earth)
+        return y >= rock.height // 2 and (h >= 275 or h <= 45) and s < 0.5 and v < 0.7
+    return pal.snap(rc.to_snow(rock, earth))
 
 
 def tile_groups(theme='summer'):
@@ -600,31 +657,31 @@ def tile_groups(theme='summer'):
     snowy = th.get('snow', False)
     grass = plain(th['path'], 'U')
     grass4 = snow_tiles(grass) if snowy else flips(grass)
-    meadow = blob_tiles(th['meadow'], margin=0, region='L')
-    water, water2 = water_tiles(th['water'], margin=4)
+    meadow = [frosty_meadow(grass, 60 + i) for i in range(6)] if snowy else         blob_tiles(th['meadow'], margin=0, region='L')
+    water, water2 = water_tiles(th['water'], margin=2)
     wl = water_surface(WATER_LOOK[th['water']], 0)   # under the bridges
-    floor_tiles = [obj(f'{th["floor"]}_{i}') for i in (2, 5, 7)]
+    floor_tiles = [floor_tile(i) for i in range(3)]
     planter = obj(th['flowerbed'])
     if snowy:
         flowers = [snow_decor(grass, i) for i in range(3)]
-        wildflowers = [rosehips(t, 40 + i) for i, t in enumerate(meadow)]
+        wildflowers = [rosehips(t, 40 + i, 1) for i, t in enumerate(meadow)]
         rock = stand(grass, snowy_rock(obj(th['rock'])), shadow=False)
     else:
         flowers = [flower_tile(grass4[i], 10 + i, th['flowers']) for i in range(3)]
-        wildflowers = [flower_tile(t, 40 + i, th['meadow_flowers'], 2) for i, t in enumerate(meadow)]
+        wildflowers = [flower_tile(t, 40 + i, th['meadow_flowers'], 1) for i, t in enumerate(meadow)]
         rock = stand(grass, obj(th['rock']))
     return [
         ('GRASS', grass4),
         ('FLOWERS', flowers),
         ('LONG_GRASS', meadow),
         ('WILDFLOWERS', wildflowers),
-        ('PATH', blob_tiles(th['path'], margin=4, region='L')),
+        ('PATH', blob_tiles(th['path'], margin=2, region='L')),
         ('WATER', water),
         ('WATER2', water2),
         ('BRIDGE_H', [bridge(wl, True, m) for m in range(16)]),
         ('BRIDGE_V', [bridge(wl, False, m) for m in range(16)]),
         ('FENCE', [fence(grass, m, snowy) for m in range(16)]),
-        ('HEDGE', blob_tiles(th['hedge'], margin=2, region='U')),
+        ('HEDGE', blob_tiles(th['hedge'], margin=1, region='U')),
         ('ROCK', [rock]),
         ('FLOWERBED', [stand(g, planter, shadow=True) for g in grass4[:3]]),
         ('FLOOR', floor_tiles),
@@ -634,6 +691,14 @@ def tile_groups(theme='summer'):
         ('STAIRS_UP', [stairs(False)]),
         ('DOORMAT', [doormat(floor_tiles[0], m) for m in range(16)]),
     ]
+
+
+def ground(theme):
+    """GROUND for a theme: in the snow the meadow has no edges, so its tiles
+    are picked at random (see frosty_meadow)."""
+    if not THEMES[theme].get('snow'):
+        return GROUND
+    return [(ch, group, 'random' if ch in 'lw' else draw, flags) for ch, group, draw, flags in GROUND]
 
 
 # What each ground character means (make_art.py writes it to assets/ground.txt):

@@ -14,11 +14,12 @@
 
 namespace ui {
 
-const SDL_Color INK{ 58, 38, 48, 255 };
-const SDL_Color PAPER{ 255, 249, 236, 255 };
-const SDL_Color BORDER{ 74, 52, 66, 255 };
-const SDL_Color ACCENT{ 232, 110, 140, 255 };
-const SDL_Color WHITE{ 255, 255, 255, 255 };
+// All from the palette (art-src/palette.png): ink, cream, plum, pink.
+const SDL_Color INK{ 44, 27, 46, 255 };
+const SDL_Color PAPER{ 255, 244, 224, 255 };
+const SDL_Color BORDER{ 87, 37, 59, 255 };
+const SDL_Color ACCENT{ 227, 66, 98, 255 };
+const SDL_Color WHITE{ 255, 244, 224, 255 };   // the palette's lightest colour
 
 struct Frame
 {
@@ -177,7 +178,7 @@ inline void caption(const Frame& f, const std::string& s, float alpha)
 
 inline void dim(const Frame& f, float alpha)
 {
-	SDL_SetRenderDrawColor(f.r, 20, 14, 24, static_cast<Uint8>(255 * alpha));
+	SDL_SetRenderDrawColor(f.r, 44, 27, 46, static_cast<Uint8>(255 * alpha));
 	SDL_FRect all{ 0, 0, 100000, 100000 };
 	SDL_RenderFillRect(f.r, &all);
 }

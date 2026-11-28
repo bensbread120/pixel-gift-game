@@ -98,7 +98,7 @@
       <label for="hero_name">Their name</label>
       <input type="text" id="hero_name" name="hero_name" data-limit="12" required>
       <div class="count"></div>
-      <label>Skin</label><div class="swatches" data-name="hero_skin" data-kind="skin" data-default="porcelain"></div>
+      <label>Skin</label><div class="swatches" data-name="hero_skin" data-kind="skin" data-default="light"></div>
       <label>Hair</label><div class="swatches" data-name="hero_hair" data-kind="hair" data-default="ginger"></div>
       <label>Dress</label><div class="swatches" data-name="hero_outfit" data-kind="outfit" data-default="pink"></div>
     </section>
@@ -109,7 +109,7 @@
       <label for="partner_name">Your name</label>
       <input type="text" id="partner_name" name="partner_name" data-limit="12" required>
       <div class="count"></div>
-      <label>Skin</label><div class="swatches" data-name="partner_skin" data-kind="skin" data-default="porcelain"></div>
+      <label>Skin</label><div class="swatches" data-name="partner_skin" data-kind="skin" data-default="light"></div>
       <label>Hair</label><div class="swatches" data-name="partner_hair" data-kind="hair" data-default="light brown"></div>
       <label>Jumper</label><div class="swatches" data-name="partner_outfit" data-kind="outfit" data-default="blue"></div>
       <label>Trousers</label><div class="swatches" data-name="partner_trousers" data-kind="trousers" data-default="navy"></div>
@@ -175,14 +175,15 @@
 </main>
 
 <script>
-  // Keep in step with tools/looks.py.
+  // Keep in step with tools/looks.py. Every colour is from the game's palette
+  // (art-src/palette.png); each swatch is the choice's main colour.
   var LOOKS = {
-    skin: { 'porcelain': 'fcd6bc', 'light': 'f3c3a0', 'medium': 'd9a07a', 'tan': 'bf855e', 'brown': '96603f', 'deep': '6b412c' },
-    hair: { 'blonde': 'ecc66c', 'ginger': 'e29a56', 'light brown': 'c49a58', 'dark brown': '6e4630', 'black': '3b2d36', 'grey': 'b9b5bd', 'pink': 'f29ac0', 'blue': '6aa8e8' },
-    outfit: { 'pink': 'f09aa8', 'red': 'd9534f', 'orange': 'ee8f45', 'yellow': 'f2c14e', 'green': '5fae6a', 'teal': '3fb8a8', 'blue': '3f86de', 'purple': '9a72d0', 'black': '4a4458' },
-    trousers: { 'navy': '4c5274', 'denim': '4a6fa5', 'grey': '7a7a88', 'brown': '7a5a44', 'black': '3a3646' },
-    coat: { 'white and orange': ['fffaf0', 'e47e36'], 'white and brown': ['fffaf0', '7a4a32'], 'white and black': ['fffaf0', '3d3640'],
-            'golden': ['e9b860', 'c98a3a'], 'cream': ['f6e6c4', 'e0bd88'], 'chocolate': ['8a5a3e', '5e3a28'], 'black': ['4a4450', '332e3a'], 'grey': ['bcbcc8', '8a8a9c'] },
+    skin: { 'light': 'd1b48c', 'brown': '9c656c', 'deep': '7d4a40' },
+    hair: { 'blonde': 'f2b63d', 'ginger': 'd46e33', 'light brown': '9c656c', 'dark brown': '57253b', 'black': '2f2b5c', 'grey': 'fff4e0', 'pink': 'e34262', 'blue': '457cd6' },
+    outfit: { 'pink': 'e34262', 'red': '94353d', 'orange': 'd46e33', 'yellow': 'f2b63d', 'green': '6d8c32', 'teal': '449489', 'blue': '457cd6', 'purple': '4b3b9c', 'black': '2f2b5c', 'white': 'fff4e0' },
+    trousers: { 'navy': '2f2b5c', 'denim': '457cd6', 'beige': 'd1b48c', 'brown': '57253b', 'black': '2c1b2e' },
+    coat: { 'white and orange': ['fff4e0', 'd46e33'], 'white and brown': ['fff4e0', '57253b'], 'white and black': ['fff4e0', '2f2b5c'],
+            'golden': ['f2b63d', 'd46e33'], 'cream': ['fff4e0', 'd1b48c'], 'chocolate': ['57253b', '57253b'], 'black': ['2f2b5c', '2f2b5c'], 'turquoise': ['8fcccb', '8fcccb'] },
   };
   var STORE = 'gift-order-draft';
   var form = document.getElementById('form');

@@ -1,10 +1,12 @@
 """Pets: the animal that wakes the hero and leads the way.
 
 Each kind of pet is a PixelLab character (art-src/pixellab/<kind>/) drawn in
-one coat and animated walking (front, back, side), sitting and curling up
-asleep. A gift's coat is a recolour: each pixel is sorted into the main coat,
-the patches (ears, chest, paws) or something that keeps its colour (eyes,
-nose, tongue, outline), and each class moves to the buyer's colour.
+one coat, in the palette, and animated walking (front, back, side), sitting
+and curling up asleep. A gift's coat is a recolour: the palette colours of
+the main coat and of the patches (ears, chest, paws) are each a little ramp
+(COAT in KINDS), and each moves step for step onto the buyer's ramp
+(looks.py); everything else (eyes, nose, collar, outline) keeps its colour.
+Everything is at art scale (16 px to a tile); make_art.py doubles it.
 
 Sprites, all on a PW x PH canvas with the feet on the bottom row:
     pet_walk_down / _up / _right / _left   4 frames
@@ -15,59 +17,40 @@ Sprites, all on a PW x PH canvas with the feet on the bottom row:
                                            dog pants, the cat gives a little mew
     pet_lying                              1 frame: curled up asleep
 
-The open mouth comes from a PixelLab animation that starts from the seated
-frame (dog 'pant', cat 'meow'), but only its mouth is used (MOUTH), pasted
-onto the seated frame: PixelLab redraws the whole animal on every frame, and
-the head drifts a few pixels, so the rest would wobble.
+The open mouth is drawn onto the seated frame here (a few pixels at this
+size: MOUTH in KINDS), so nothing else in the frame moves.
 """
 import functools
 import os
 from PIL import Image
 
+import palette as pal
 import recolour as rc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'art-src', 'pixellab')
 CLEAR = (0, 0, 0, 0)
-PW, PH = 48, 48
+PW, PH = 30, 24
 
 
-def dog_class(c):
-    """The spaniel is white with orange-brown ears and patches."""
-    h, s, v = rc.hsv(c)
-    if v < 0.2:
-        return 'outline'
-    if s < 0.4 and v > 0.45:
-        return 'coat'               # white fur, its cool shadows and warm creamy ones
-    if 8 <= h < 50 and s >= 0.4:
-        return 'patch'
-    if (h >= 330 or h < 8) and s > 0.3 and v > 0.6:
-        return 'fixed'              # tongue
-    return 'fixed'
-
-
-def cat_class(c):
-    """The cat is a ginger tabby with a white chest and paws, green eyes, pink nose."""
-    h, s, v = rc.hsv(c)
-    if v < 0.2:
-        return 'outline'
-    if 12 <= h < 50 and s >= 0.3:
-        return 'coat'               # orange fur and its darker stripes
-    if s < 0.22 and v > 0.5:
-        return 'patch'              # white chest, paws and tail tip
-    return 'fixed'                  # green eyes, pink nose and ears
-
-
-# mouth: the open mouth (see the docstring): which animation and frame it's
-# in, how far that frame's head sits above the seated one, and the box
-# (x0, y0, x1, y1, inclusive, on the seated frame) that's pasted. shut: how
-# many frames the mouth stays shut before it opens for one (at the game's
-# 2.5 frames a second the dog pants; the cat mews now and then).
+# mouth: the open mouth, as pixels drawn on the last seated frame (its own
+# coordinates): the dog's mouth opens with its tongue out, the cat's opens a
+# little. shut: how many frames the mouth stays shut before it opens for one
+# (at the game's 2.5 frames a second the dog pants; the cat mews now and then).
+# scrub: palette colours painted over with fur (see scrub()).
+# coat: each class's palette colours from light to dark, and its main one.
 KINDS = {
-    'dog': {'folder': 'dog', 'classify': dog_class,
-            'mouth': {'anim': 'pant', 'frame': 2, 'drift': 3, 'box': (25, 31, 34, 35)}, 'shut': 1},
-    'cat': {'folder': 'cat', 'classify': cat_class,
-            'mouth': {'anim': 'meow', 'frame': 2, 'drift': 3, 'box': (26, 34, 33, 36)}, 'shut': 5},
+    # a white spaniel with orange-brown ears and patches
+    'dog': {'folder': 'dog',
+            'coat': {'coat': (['cream', 'sand', 'rose'], 'cream'),
+                     'patch': (['gold', 'orange', 'red', 'plum'], 'orange')},
+            'mouth': {(15, 16): 'ink', (16, 16): 'ink', (15, 17): 'pink', (16, 17): 'pink'}, 'shut': 1,
+            'scrub': ['teal', 'deep_teal']},
+    # a ginger tabby with a white chest and paws
+    'cat': {'folder': 'cat',
+            'coat': {'coat': (['gold', 'orange', 'red', 'plum'], 'orange'),
+                     'patch': (['cream', 'sand', 'rose'], 'cream')},
+            'mouth': {(15, 19): 'ink', (16, 19): 'ink', (16, 20): 'pink'}, 'shut': 5},
 }
 
 
@@ -85,49 +68,86 @@ def frames(kind, anim, d):
     return [load(KINDS[kind]['folder'], 'Idle', 'animations', anim, d, f) for f in sorted(os.listdir(folder))]
 
 
+@functools.lru_cache(maxsize=None)
+def _coat_steps(kind):
+    """rgb -> (class, steps from its main colour) for each coat colour of a kind."""
+    out = {}
+    for cls, (names, main) in KINDS[kind]['coat'].items():
+        for i, n in enumerate(names):
+            out[pal.c(n)[:3]] = (cls, i - names.index(main))
+    return out
+
+
 def classify(img, kind):
-    """Class per pixel; a light pixel boxed in by dark ones is an eye's glint, not fur."""
-    fn = KINDS[kind]['classify']
+    """Class per pixel: coat, patch, or None (keeps its colour). A light pixel
+    boxed in by dark ones is an eye's glint, not fur."""
+    steps = _coat_steps(kind)
     p = img.load()
     W, H = img.size
     out = {}
     for y in range(H):
         for x in range(W):
             c = p[x, y]
-            if not c[3]:
+            if not c[3] or c[:3] not in steps:
                 continue
-            k = fn(c)
-            if k in ('coat', 'patch'):
-                dark = 0
-                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    xx, yy = x + dx, y + dy
-                    if 0 <= xx < W and 0 <= yy < H and p[xx, yy][3] and rc.hsv(p[xx, yy])[2] < 0.25:
-                        dark += 1
-                if dark >= 3:
-                    k = 'fixed'
-            out[(x, y)] = k
+            dark = 0
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                xx, yy = x + dx, y + dy
+                if 0 <= xx < W and 0 <= yy < H and p[xx, yy][3] and rc.hsv(p[xx, yy])[2] < 0.25:
+                    dark += 1
+            if dark < 3:
+                out[(x, y)] = steps[c[:3]][0]
     return out
 
 
-@functools.lru_cache(maxsize=None)
-def bases(kind):
-    """Each class's main colour, from the walk frames."""
-    counts = {}
-    for d in ('south', 'east', 'north'):
-        for f in frames(kind, 'walk', d):
-            p = f.load()
-            for (x, y), k in classify(f, kind).items():
-                counts.setdefault(k, {})
-                counts[k][p[x, y][:3] + (255,)] = counts[k].get(p[x, y][:3] + (255,), 0) + 1
-    return {k: rc.most_common(v) for k, v in counts.items()}
+# Palette colours painted over with the fur around them: PixelLab gave the
+# dog a teal collar, which from behind (walking away, as it mostly is) reads
+# as a blue line across its head, and a teal glint on its crown.
+
+
+def scrub(img, kind):
+    names = KINDS[kind].get('scrub')
+    bb = img.getbbox()
+    if not names or not bb:
+        return img
+    bad = {pal.c(n)[:3] for n in names}
+    fur = set(_coat_steps(kind))
+    out = img.copy()
+    p = out.load()
+    W, H = out.size
+    todo = [(x, y) for y in range(bb[1], bb[3]) for x in range(bb[0], bb[2])
+            if p[x, y][3] and p[x, y][:3] in bad]
+    for _ in range(6):   # from the edge of each patch inwards
+        left = []
+        for x, y in todo:
+            cnt = {}
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                if 0 <= x + dx < W and 0 <= y + dy < H:
+                    c = p[x + dx, y + dy]
+                    if c[3] and c[:3] in fur:
+                        cnt[c] = cnt.get(c, 0) + 1
+            if cnt:
+                p[x, y] = max(cnt, key=cnt.get)
+            else:
+                left.append((x, y))
+        todo = left
+    return out
 
 
 def colour_fns(kind, coat):
-    """coat = (main colour, patch colour) as RGBA, or None to keep the drawn coat."""
+    """coat = (coat ramp, patch ramp) from looks.py, or None to keep the drawn
+    coat. Each coat colour moves as many steps along the buyer's ramp as it
+    was from its class's main colour."""
     if coat is None:
         return {}
-    b = bases(kind)
-    return {'coat': rc.transfer(b['coat'], coat[0]), 'patch': rc.transfer(b['patch'], coat[1])}
+    steps = _coat_steps(kind)
+    ramps = {'coat': coat[0], 'patch': coat[1]}
+
+    def fn(col):
+        cls, k = steps[col[:3]]
+        cols, base = ramps[cls]
+        return cols[max(0, min(len(cols) - 1, base + k))]
+    return {'coat': fn, 'patch': fn}
 
 
 def place(imgs, w=PW, h=PH):
@@ -171,12 +191,11 @@ def standing(kind, d, canvas):
 
 
 def open_mouth(kind, seated):
-    """The seated frame with the open mouth pasted in (see MOUTH in KINDS)."""
-    m = KINDS[kind]['mouth']
-    src = frames(kind, m['anim'], 'south')[m['frame']]
+    """The seated frame with its mouth open (MOUTH in KINDS)."""
     out = seated.copy()
-    x0, y0, x1, y1 = m['box']
-    out.alpha_composite(src.crop((x0, y0 - m['drift'], x1 + 1, y1 + 1 - m['drift'])), (x0, y0))
+    p = out.load()
+    for (x, y), colour in KINDS[kind]['mouth'].items():
+        p[x, y] = pal.c(colour)
     return out
 
 
@@ -190,7 +209,9 @@ def strip(imgs):
 def sprites(kind='dog', coat=None):
     """name -> (strip, frame count) for a pet of this kind and coat."""
     fns = colour_fns(kind, coat)
-    paint = lambda img: rc.recolour(img, classify(img, kind), fns) if fns else img
+    def paint(img):
+        img = scrub(img, kind)
+        return pal.snap(rc.recolour(img, classify(img, kind), fns) if fns else img)
     out = {}
     raw = {d: [paint(f) for f in frames(kind, 'walk', d)] for d in ('south', 'north', 'east')}
     walk = {d: place(fs) for d, fs in raw.items()}

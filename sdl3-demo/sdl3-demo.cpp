@@ -590,7 +590,8 @@ void update(Game& g, float dt)
 		if (size <= view[a]) c[a] = (size - view[a]) / 2;
 		else c[a] = std::clamp(c[a], 0.0f, size - view[a]);
 	}
-	g.cam = glm::floor(c + view / 2.0f);
+	// on the art grid (an art pixel is ART_PX game pixels), so the tiles never sit half an art pixel off
+	g.cam = glm::floor((c + view / 2.0f) / static_cast<float>(ART_PX)) * static_cast<float>(ART_PX);
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +603,9 @@ void update(Game& g, float dt)
 void drawShadow(SDL_Renderer* r, float cx, float cy, float rx, float ry)
 {
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, 22, 38, 70, 72);
+	// the palette's ink, see-through: shadows and window light are the only
+	// colours on screen that aren't exactly palette colours
+	SDL_SetRenderDrawColor(r, 44, 27, 46, 80);
 	for (float y = -ry; y < ry; y += 2)
 	{
 		float t = (y + 1) / ry;
@@ -633,12 +636,14 @@ void drawSnow(const Game& g, SDL_Renderer* r, glm::vec2 origin)
 		float sway = std::sin(g.time * (0.6f + (h % 7) * 0.1f) + i) * 6.0f;
 		float x = std::fmod(x0 + sway - origin.x + LOGICAL_W * 1000.0f, static_cast<float>(LOGICAL_W));
 		float y = std::fmod(y0 + g.time * speed - origin.y + LOGICAL_H * 1000.0f, static_cast<float>(LOGICAL_H));
-		if ((h >> 5) % 4 == 0) big[nb++] = { std::floor(x), std::floor(y), 2, 2 };
-		else small[ns++] = { std::floor(x), std::floor(y), 1, 1 };
+		// every flake is one art pixel; the nearer ones are brighter
+		if ((h >> 5) % 4 == 0) big[nb++] = { snapArt(x), snapArt(y), ART_PX, ART_PX };
+		else small[ns++] = { snapArt(x), snapArt(y), ART_PX, ART_PX };
 	}
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(r, 255, 255, 255, 225);
+	SDL_SetRenderDrawColor(r, 255, 244, 224, 150);   // the palette's cream
 	SDL_RenderFillRects(r, small, ns);
+	SDL_SetRenderDrawColor(r, 255, 244, 224, 255);
 	SDL_RenderFillRects(r, big, nb);
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
@@ -659,23 +664,23 @@ void drawRoomDepth(const Game& g, SDL_Renderer* r, glm::vec2 origin)
 	{
 		const GroundKind& top = g.content.kind(m.groundAt(c, 0));
 		if (!top.wall) continue;
-		fill(c * TILE, TILE, TILE, 4, { 30, 16, 30, 90 });
-		fill(c * TILE, TILE + 4, TILE, 4, { 30, 16, 30, 45 });
+		fill(c * TILE, TILE, TILE, 4, { 44, 27, 46, 90 });
+		fill(c * TILE, TILE + 4, TILE, 4, { 44, 27, 46, 45 });
 		if (top.window)
 		{
 			// a slanted pool of light, falling down and to the right
 			for (float y = 0; y < TILE * 2.5f; y += 2)
 			{
 				float fade = 1 - y / (TILE * 2.5f);
-				SDL_Color sun{ 255, 240, 196, static_cast<Uint8>(72 * fade + 10) };
+				SDL_Color sun{ 255, 244, 224, static_cast<Uint8>(72 * fade + 10) };
 				fill(c * TILE + 6 + std::floor(y * 0.45f / 2) * 2, TILE + y, TILE - 12, 2, sun);
 			}
 		}
 	}
-	fill(0, TILE, 6, m.height() - TILE, { 30, 16, 30, 70 });
-	fill(6, TILE, 4, m.height() - TILE, { 30, 16, 30, 30 });
+	fill(0, TILE, 6, m.height() - TILE, { 44, 27, 46, 70 });
+	fill(6, TILE, 4, m.height() - TILE, { 44, 27, 46, 30 });
 	SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-	const SDL_Color frame{ 58, 38, 48, 255 }, edge{ 104, 70, 62, 255 };
+	const SDL_Color frame{ 44, 27, 46, 255 }, edge{ 87, 37, 59, 255 };   // ink and plum
 	fill(-10, 0, 10, m.height() + 10, frame);
 	fill(m.width(), 0, 10, m.height() + 10, frame);
 	fill(-10, m.height(), m.width() + 20, 10, frame);

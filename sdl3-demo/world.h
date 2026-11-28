@@ -41,6 +41,17 @@
 
 const int TILE = 32;
 
+// The art is drawn at 16 px to a tile and doubled (tools/make_art.py), so one
+// art pixel is ART_PX x ART_PX game pixels. Everything drawn snaps to that
+// grid, or a sprite at an odd position would sit half an art pixel off the
+// tiles around it.
+const int ART_PX = 2;
+
+inline float snapArt(float v)
+{
+	return std::floor(v / ART_PX + 0.5f) * ART_PX;
+}
+
 enum class Dir { Down, Up, Left, Right };
 
 inline glm::vec2 dirVector(Dir d)
@@ -239,7 +250,7 @@ struct Sprite
 	{
 		if (!tex) return;
 		SDL_FRect src{ (frame % frames) * fw, 0, fw, fh };
-		SDL_FRect dst{ SDL_roundf(x), SDL_roundf(y), fw, fh };
+		SDL_FRect dst{ snapArt(x), snapArt(y), fw, fh };
 		if (alpha < 1.0f) SDL_SetTextureAlphaModFloat(tex, alpha);
 		SDL_RenderTexture(r, tex, &src, &dst);
 		if (alpha < 1.0f) SDL_SetTextureAlphaModFloat(tex, 1.0f);

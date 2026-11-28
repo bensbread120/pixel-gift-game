@@ -1,5 +1,5 @@
 # bedroom map -- written by tools/make_maps.py; the format is described in sdl3-demo/world.h
-background 16 12 18
+background 44 27 46
 hero_asleep
 pet_facing left
 ground

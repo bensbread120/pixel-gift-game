@@ -1,7 +1,7 @@
 {
- "id": "aee750d1-8389-47b3-8353-5392969cf244",
- "lower": "sandy dirt village path, warm light tan packed earth with a few tiny pebbles",
- "upper": "lush bright green grass, short and soft, cozy farming game style",
+ "id": "68c0b98b-ff6d-4e5f-9fef-a2b6bafb1524",
+ "lower": "flat village footpath of smooth packed pale sandy earth, simple and plain, only a few tiny pebbles",
+ "upper": "short lush green lawn grass, simple and even, only a few tiny tufts",
  "tiles": [
   {
    "corners": {
@@ -13,8 +13,8 @@
    "box": {
     "x": 0,
     "y": 0,
-    "width": 32,
-    "height": 32
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -25,10 +25,10 @@
     "SW": "upper"
    },
    "box": {
-    "x": 32,
+    "x": 16,
     "y": 0,
-    "width": 32,
-    "height": 32
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -39,10 +39,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 64,
+    "x": 32,
     "y": 0,
-    "width": 32,
-    "height": 32
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -53,10 +53,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 96,
+    "x": 48,
     "y": 0,
-    "width": 32,
-    "height": 32
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -68,9 +68,9 @@
    },
    "box": {
     "x": 0,
-    "y": 32,
-    "width": 32,
-    "height": 32
+    "y": 16,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -81,10 +81,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 32,
-    "y": 32,
-    "width": 32,
-    "height": 32
+    "x": 16,
+    "y": 16,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -95,10 +95,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 64,
-    "y": 32,
-    "width": 32,
-    "height": 32
+    "x": 32,
+    "y": 16,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -109,10 +109,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 96,
-    "y": 32,
-    "width": 32,
-    "height": 32
+    "x": 48,
+    "y": 16,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -124,9 +124,9 @@
    },
    "box": {
     "x": 0,
-    "y": 64,
-    "width": 32,
-    "height": 32
+    "y": 32,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -137,10 +137,10 @@
     "SW": "upper"
    },
    "box": {
-    "x": 32,
-    "y": 64,
-    "width": 32,
-    "height": 32
+    "x": 16,
+    "y": 32,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -151,10 +151,10 @@
     "SW": "upper"
    },
    "box": {
-    "x": 64,
-    "y": 64,
-    "width": 32,
-    "height": 32
+    "x": 32,
+    "y": 32,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -165,10 +165,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 96,
-    "y": 64,
-    "width": 32,
-    "height": 32
+    "x": 48,
+    "y": 32,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -180,9 +180,9 @@
    },
    "box": {
     "x": 0,
-    "y": 96,
-    "width": 32,
-    "height": 32
+    "y": 48,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -193,10 +193,10 @@
     "SW": "upper"
    },
    "box": {
-    "x": 32,
-    "y": 96,
-    "width": 32,
-    "height": 32
+    "x": 16,
+    "y": 48,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -207,10 +207,10 @@
     "SW": "lower"
    },
    "box": {
-    "x": 64,
-    "y": 96,
-    "width": 32,
-    "height": 32
+    "x": 32,
+    "y": 48,
+    "width": 16,
+    "height": 16
    }
   },
   {
@@ -221,10 +221,10 @@
     "SW": "upper"
    },
    "box": {
-    "x": 96,
-    "y": 96,
-    "width": 32,
-    "height": 32
+    "x": 48,
+    "y": 48,
+    "width": 16,
+    "height": 16
    }
   }
  ]
