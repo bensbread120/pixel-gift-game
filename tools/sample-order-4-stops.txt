@@ -1,0 +1,44 @@
+=== Pixel gift order (v1) ===
+Package: Basic
+Etsy order: 2718281828
+
+[Player]
+Name: Sam
+Skin: light
+Hair: blonde
+Outfit: blue
+
+[You]
+Name: Alex
+Skin: deep
+Hair: black
+Outfit: red
+
+[Dog]
+Name: Biscuit
+Coat: golden
+
+[Words]
+Title: Sam's Winter Walk
+Dedication: For Sam. Love, Alex
+Final line: Merry Christmas
+Memory 1 title: The bakery
+Memory 1 caption: Where we met, fighting over the last cinnamon bun.
+Memory 1 landmark: stall
+Memory 2 title: The lake
+Memory 2 caption: Feeding the ducks on our first proper date.
+Memory 2 landmark: ducks
+Memory 3 title: Christmas 2024
+Memory 3 caption: Our first tree together. It was far too big for the flat.
+Memory 3 landmark: tree
+Memory 4 title: Now
+Memory 4 caption: Still my favourite person to go walking with.
+Memory 4 landmark: critter
+Message:
+Dear Sam,
+
+Merry Christmas! Here's a little walk through our favourite places.
+
+All my love,
+Alex
+=== End of order ===

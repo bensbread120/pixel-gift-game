@@ -1,0 +1,59 @@
+# Ducks on a pond. The pond is the landmark's own, and the village's stream
+# runs into it when it passes nearby (takes stream).
+
+label | The duck pond
+say | DUCKS.
+say winter | DUCKS. Aren't their feet cold?
+after | They didn't want to be friends. Onwards!
+look | Quack.
+look winter | Quack. (A chilly quack.)
+takes stream
+
+# the trail runs along above the pond (as in the old village)
+layout
+ground
+===========
+===========
+,,,,,,,,,,,
+,,,~~~~~,,,
+,~~~~~~~~~,
+,~~~~~~~~~,
+,~~~~~~~~~,
+,,,~~~~~,,,
+T,,,,,,,,,T
+props
+...........
+...........
+.....+.....
+...........
+...d.......
+......d....
+........d..
+...........
+...........
+
+# the trail runs down its left side (a cell of bank between the pet's spot
+# and the water, or the hero seems to stand in the pond)
+layout
+ground
+==,,,,,,,,T
+==,,,,~~~,,
+==,,,~~~~~,
+==,,,~~~~~,
+==,,~~~~~~,
+==,,~~~~~~,
+==,,,~~~~~,
+==,,,~~~~~,
+==,,,,~~~,,
+==,,,,,,,,T
+props
+...........
+...........
+...........
+......d....
+..+........
+........d..
+...........
+......d....
+...........
+...........

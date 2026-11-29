@@ -11,6 +11,11 @@ Pronouns for each of hero, partner and pet are 'she', 'he', 'they', 'name'
 dict of custom forms: {'they': 'ze', 'them': 'zir', 'their': 'zir',
 'theirs': 'zirs', 'themself': 'zirself', 'plural': False}. Missing means
 'name', so a story reads correctly before anyone has chosen.
+
+The walk's stops come from the landmarks the buyer picked: a template's
+`stops` line becomes one stop per landmark (stops_text), with that landmark's
+lines for the gift's theme (content/landmarks/), and each landmark's `look`
+line is added as an `inspect` line for its prop.
 """
 import re
 
@@ -54,9 +59,39 @@ def values(name, choice):
     return out
 
 
-def expand(template, names, pronouns=None):
-    """Template text -> story.txt text: tokens filled in, comments and blank
-    lines dropped. Raises ValueError, naming the line, on an unknown token."""
+def stops_text(stops, theme):
+    """The story's stops, one per landmark id, in walking order: the pet
+    goes there, says the landmark's line, the memory card shows, and the pet
+    says its line after. Plus an `inspect` line for each landmark's main prop."""
+    import landmarks
+    import make_maps
+    out, looks = [], []
+    for n, sid in enumerate(stops, 1):
+        place = landmarks.get(sid)
+        out += [f'label stop{n}', f'pet_go stop{n} excited', f'wait_near stop{n}',
+                f'say pet | {place.line("say", theme)}', f'memory {n}']
+        if place.line('after', theme):
+            out.append(f'say pet | {place.line("after", theme)}')
+        look = place.line('look', theme)
+        if look:
+            props, _ = place.layouts[0].items(make_maps.PROP_CHARS)
+            looks.append(f'inspect village {props[0][0]} | {look}')
+    return out, looks
+
+
+def expand(template, names, pronouns=None, stops=None, theme='summer'):
+    """Template text -> story.txt text: the stops written out (stops_text;
+    the classic six if None), tokens filled in, comments and blank lines
+    dropped. Raises ValueError, naming the line, on an unknown token."""
+    import landmarks
+    lines, looks = [], []
+    for line in template.splitlines():
+        if line.strip() == 'stops':
+            walk, looks = stops_text(stops or landmarks.CLASSIC, theme)
+            lines += walk
+        else:
+            lines.append(line)
+    template = '\n'.join(lines + looks)
     pronouns = pronouns or {}
     table = {role: values(names[role], pronouns.get(role)) for role in ROLES}
     out = ['# Written by tools/gift.py (or tools/make_story.py) from a story template',

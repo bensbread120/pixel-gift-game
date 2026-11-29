@@ -53,6 +53,7 @@ pet_go stop6 excited
 wait_near stop6
 say pet | I thought I saw a possum!
 memory 6
+say pet | It's gone all shy. Come on!
 say pet | Sam's just past here. I PROMISE.
 label field
 pet_go picnic
@@ -66,3 +67,9 @@ message
 inspect bedroom bed | Still warm. Five more minutes...? Biscuit says no.
 inspect bedroom W | The sun's up and it's a lovely day.
 inspect bedroom bookshelf | A whole shelf of well-loved books.
+inspect village fountain | The fountain's splashing away. Someone's thrown a coin in.
+inspect village bigtree | A huge old oak, with initials carved all over its bark.
+inspect village dragon | It's snoring. Best not to poke it.
+inspect village duck | Quack.
+inspect village stall | Fresh bread, buns and pies. No sausages, sadly.
+inspect village critter | A possum, peeking out of the hedge.

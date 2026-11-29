@@ -1,0 +1,44 @@
+# A dragon asleep among the rocks (with snow on its back in winter).
+
+label | The sleeping dragon
+say | Shh... it's sleeping. I think we could be friends.
+say winter | Shh... it's sleeping. It's got snow on its nose!
+after | Fine. Let's go before it wakes up.
+look | It's snoring. Best not to poke it.
+look winter | Snoring away, with a little drift of snow on its back.
+
+# the trail runs along below it
+layout
+ground
+o,,,,,,,,T
+,,,,,,,,,o
+,,,,,,,,,,
+,,,,,,,,,,
+,o,,,,,,,,
+==========
+==========
+props
+..........
+...R......
+..........
+..........
+....+.....
+..........
+..........
+
+# the trail runs down its left side (as in the old village)
+layout
+ground
+==,,,,,,,o
+==,,,,,,,,
+==,,,,,,,,
+==,,,,,,,,
+==,,,,,,o,
+==,,,,,,,T
+props
+..........
+....R.....
+..........
+..+.......
+..........
+..........
