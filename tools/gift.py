@@ -46,6 +46,9 @@ TOOLS = os.path.join(ROOT, 'tools')
 ORDERS = os.path.join(ROOT, 'orders')
 SITE = os.path.join(ROOT, 'site')
 TEMPLATE_ASSETS = os.path.join(ROOT, 'assets')
+STORIES = os.path.join(ROOT, 'content', 'stories')
+# Each theme's story, unless the order names one ("story": "picnic").
+THEME_STORY = {'summer': 'picnic', 'winter': 'winter'}
 GAME_PAGE = os.path.join(ROOT, 'build-web', 'sdl3-demo', 'index.html')
 ORDER_FORM = os.path.join(ROOT, 'web', 'order', 'index.html')
 LANDING = os.path.join(ROOT, 'web', 'site-index.html')
@@ -117,7 +120,7 @@ def check_length(text, limit, what, errors):
 # ---------------------------------------------------------------------------
 # import: the order form's text -> order.json
 # ---------------------------------------------------------------------------
-SECTIONS = {'player': 'hero', 'you': 'partner', 'dog': 'pet'}
+SECTIONS = {'player': 'hero', 'you': 'partner', 'dog': 'pet', 'pet': 'pet'}
 
 
 def parse_form(text):
@@ -224,16 +227,40 @@ def validate(order):
     if len({t['hero'].lower(), t['partner'].lower(), t['pet'].lower()}) < 3:
         warnings.append('two characters share a name, which reads oddly in the dialogue')
 
-    # looks: make sure every choice is a known colour
-    sys.path.insert(0, TOOLS)
-    import looks
+    # looks: make sure every choice (colours, hairstyles, clothes, pet) is known
     try:
-        looks.person(order.get('hero', {}), 'player')
-        looks.person({**order.get('partner', {}), 'trousers': order.get('partner', {}).get('trousers', 'navy')}, 'you')
-        looks.dog(order.get('pet', {}))
+        gift_looks(order)
     except ValueError as e:
         errors.append(str(e))
+    sys.path.insert(0, TOOLS)
+    import tiles
+    theme = order.get('theme', 'summer')
+    if theme not in tiles.THEMES:
+        errors.append(f'unknown theme {theme!r} (there are {", ".join(tiles.THEMES)})')
+    elif not os.path.exists(story_path(order)):
+        errors.append(f'no story {story_name(order)!r}: expected {os.path.relpath(story_path(order), ROOT)}')
     return t, warnings, errors
+
+
+def story_name(order):
+    """The story template the gift uses: its own, or its theme's."""
+    return order.get('story') or THEME_STORY.get(order.get('theme', 'summer'), 'picnic')
+
+
+def story_path(order):
+    return os.path.join(STORIES, story_name(order) + '.txt')
+
+
+def gift_looks(order):
+    """The order's looks for make_art (see looks.py); ValueError for an unknown choice.
+    People without a hairstyle or clothes (orders from before v2) get their role's defaults."""
+    sys.path.insert(0, TOOLS)
+    import looks
+    return {
+        'hero': looks.person(order.get('hero', {}), 'player', looks.HERO_DEFAULTS),
+        'partner': looks.person(order.get('partner', {}), 'you', looks.PARTNER_DEFAULTS),
+        'pet': looks.pet(order.get('pet', {})),
+    }
 
 
 def report(warnings, errors):
@@ -257,22 +284,31 @@ def write_gift_txt(text, path):
         f.write('\n'.join(lines) + '\n')
 
 
-def make_assets(order, text, folder):
-    """The template's assets, recoloured for this gift, with its memory cards and words."""
+def write_story_txt(order, text, path):
+    """The gift's story template with its names and pronouns filled in."""
     sys.path.insert(0, TOOLS)
-    import art_chars
-    import looks
+    import story
+    names = {role: text[role] for role in story.ROLES}
+    pronouns = {role: order.get(role, {}).get('pronouns') for role in story.ROLES}
+    with open(story_path(order), encoding='ascii') as f:
+        filled = story.expand(f.read(), names, pronouns)
+    with open(path, 'w', encoding='ascii', newline='\n') as f:
+        f.write(filled)
+
+
+def make_assets(order, text, folder):
+    """The template's assets, recoloured for this gift, with its memory cards, words and story."""
+    sys.path.insert(0, TOOLS)
     import make_art
     assets = os.path.join(folder, 'assets')
     if os.path.isdir(assets):
         shutil.rmtree(assets)
     shutil.copytree(TEMPLATE_ASSETS, assets, ignore=shutil.ignore_patterns('*.aseprite', 'memories'))
-    partner = dict(order['partner'])
-    partner.setdefault('trousers', 'navy')
-    art_chars.apply_looks(looks.person(order['hero'], 'player'), looks.person(partner, 'you'), looks.dog(order['pet']))
     photos = os.path.join(folder, 'photos')
-    make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}), header=False)
+    make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}),
+                      looks=gift_looks(order), theme=order.get('theme', 'summer'))
     write_gift_txt(text, os.path.join(assets, 'gift.txt'))
+    write_story_txt(order, text, os.path.join(assets, 'story.txt'))
     have = [f for f in os.listdir(photos) if f.startswith('memory')] if os.path.isdir(photos) else []
     return assets, have
 
@@ -299,9 +335,22 @@ def encrypt(payload, password):
     return {'salt': b64(salt), 'iv': b64(iv), 'iter': PBKDF2_ITERATIONS, 'data': b64(data)}
 
 
+def stale_sources():
+    """Game sources changed since the web build was made: a gift built now
+    would carry the old game, which may not read the new assets."""
+    built = os.path.getmtime(GAME_PAGE)
+    sources = [os.path.join(ROOT, 'web', 'shell.html')]
+    for dirpath, _, names in os.walk(os.path.join(ROOT, 'sdl3-demo')):
+        sources += [os.path.join(dirpath, n) for n in names if n.endswith(('.cpp', '.h'))]
+    return [os.path.relpath(p, ROOT) for p in sources if os.path.getmtime(p) > built]
+
+
 def game_page(title, gift):
     if not os.path.exists(GAME_PAGE):
         sys.exit(f'{GAME_PAGE} is missing: build the web version first (see README, "Web build").')
+    stale = stale_sources()
+    if stale:
+        sys.exit(f'the web build is older than {", ".join(stale[:3])}: rebuild it first (README, "Web build")')
     with open(GAME_PAGE, encoding='utf-8') as f:
         page = f.read()
     # the shell's <script id="gift-data"> holds this token (Emscripten
@@ -347,12 +396,14 @@ def make_card(order, text, assets, path):
     centred(220, f'A little game for {text["hero"]}', 46)
 
     # the characters, first frame of each sprite, scaled up crisply
-    def frame(name, frames):
+    with open(os.path.join(assets, 'sprites.txt')) as f:
+        counts = {w[0]: int(w[1]) for w in (line.split() for line in f) if len(w) >= 2 and not w[0].startswith('#')}
+    def frame(name):
         img = Image.open(os.path.join(assets, 'sprites', name + '.png')).convert('RGBA')
-        fw = img.width // frames
+        fw = img.width // counts.get(name, 1)
         img = img.crop((0, 0, fw, img.height))
         return img.resize((img.width * 6, img.height * 6), Image.NEAREST)
-    people = [frame('hero_walk_down', 4), frame('pet_sit', 2), frame('partner_sit', 4)]
+    people = [frame('hero_walk_down'), frame('pet_sit'), frame('partner_sit')]
     gap = 40
     total = sum(p.width for p in people) + gap * 2
     x, base = (W - total) // 2, 640

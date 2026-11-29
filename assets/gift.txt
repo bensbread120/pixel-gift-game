@@ -1,5 +1,6 @@
-# The gift: names and words the story template (sdl3-demo/story.h) fills in.
-# This is the placeholder story. tools/gift.py writes one of these for each
+# The gift: its names and words. tools/make_story.py fills these names into
+# the story template (content/stories/picnic.txt) to make assets/story.txt.
+# This is the placeholder gift. tools/gift.py writes one of these for each
 # order from its order.json. "\n" is a line break; plain ASCII only.
 hero: Alex
 partner: Sam

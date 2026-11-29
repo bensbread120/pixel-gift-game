@@ -1,0 +1,27 @@
+# Props: what maps can place. Written by tools/make_maps.py from PROPS: edit that instead.
+#   prop <name> <sprite> <width> <height> [flags]
+#   flags: solid, flat, scenery, anim <s per frame>, shadow <fraction of width>,
+#          asleep <sprite>, overlay <sprite> <dx> <dy> <s per frame>
+prop bed bed 1 2 solid shadow 0.95 asleep bed_sleeping
+prop bookshelf bookshelf 1 1 solid shadow 1.0
+prop plant plant 1 1 solid shadow 0.8
+prop sofa sofa 2 1 solid shadow 1.0
+prop table table 2 1 solid shadow 0.95
+prop cottage_red cottage_red 3 2 solid shadow 1.08
+prop cottage_blue cottage_blue 3 2 solid shadow 1.08
+prop cottage_green cottage_green 3 2 solid shadow 1.08
+prop fountain fountain 3 2 solid anim 0.35 shadow 1.0
+prop bigtree bigtree 2 1 solid shadow 1.7
+prop dragon dragon 4 2 solid anim 0.55 shadow 1.0 overlay zzz 4 -14 0.8
+prop stall stall 3 2 solid shadow 1.04
+prop picnic_mat picnic_mat 3 3 flat
+prop rug rug 4 3 flat
+prop basket basket 1 1 solid shadow 0.9
+prop signpost signpost 1 1 solid shadow 0.6
+prop lamppost lamppost 1 1 solid shadow 0.55
+prop duck duck 1 1 anim 0.7
+prop critter critter 1 1 solid shadow 0.9
+prop tree0 tree0 1 1 solid shadow 1.1 scenery
+prop tree1 tree1 1 1 solid shadow 1.1 scenery
+prop tree2 tree2 1 1 solid shadow 1.1 scenery
+prop snowman snowman 1 1 solid shadow 0.8

@@ -1,0 +1,231 @@
+{
+ "id": "01ec5e45-f5d7-41b3-8d27-e94002aef59f",
+ "lower": "flat village footpath of smooth packed pale sandy earth, simple and plain, only a few tiny pebbles",
+ "upper": "soft fresh snow, smooth and even",
+ "tiles": [
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "upper",
+    "SE": "upper",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 0,
+    "y": 0,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "upper",
+    "SE": "lower",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 16,
+    "y": 0,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "lower",
+    "SE": "lower",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 32,
+    "y": 0,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "upper",
+    "SE": "lower",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 48,
+    "y": 0,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "lower",
+    "SE": "lower",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 0,
+    "y": 16,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "upper",
+    "SE": "lower",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 16,
+    "y": 16,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "lower",
+    "SE": "lower",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 32,
+    "y": 16,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "lower",
+    "SE": "upper",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 48,
+    "y": 16,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "upper",
+    "SE": "upper",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 0,
+    "y": 32,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "lower",
+    "SE": "upper",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 16,
+    "y": 32,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "lower",
+    "SE": "lower",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 32,
+    "y": 32,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "lower",
+    "SE": "upper",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 48,
+    "y": 32,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "upper",
+    "SE": "upper",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 0,
+    "y": 48,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "upper",
+    "SE": "lower",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 16,
+    "y": 48,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "lower",
+    "NW": "upper",
+    "SE": "upper",
+    "SW": "lower"
+   },
+   "box": {
+    "x": 32,
+    "y": 48,
+    "width": 16,
+    "height": 16
+   }
+  },
+  {
+   "corners": {
+    "NE": "upper",
+    "NW": "lower",
+    "SE": "upper",
+    "SW": "upper"
+   },
+   "box": {
+    "x": 48,
+    "y": 48,
+    "width": 16,
+    "height": 16
+   }
+  }
+ ]
+}
