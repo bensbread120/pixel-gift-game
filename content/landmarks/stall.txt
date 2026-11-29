@@ -1,0 +1,45 @@
+# The bakery stall in its fenced corner (a Christmas market stall in winter).
+
+label | The bakery stall
+label winter | The Christmas market stall
+say | Do you smell that? Sausages. I'm sure of it.
+after | No sausages. Tragic. This way.
+after winter | Gingerbread. No sausages. Tragic. This way.
+look | Fresh bread, buns and pies. No sausages, sadly.
+look winter | Gingerbread, mince pies and hot apple juice.
+
+# the trail runs along below it
+layout
+ground
+ffff,,,,T
+f,,,,,,,,
+f,,,,,,,,
+,,,,,,,,,
+,,,,,,,,,
+=========
+=========
+props
+.........
+...M...L.
+.........
+.........
+....+....
+.........
+.........
+
+# the trail runs down its right side
+layout
+ground
+ffff,,==
+f,,,,,==
+f,,,,,==
+,,,,,,==
+,,,,,,==
+T,,,,,==
+props
+........
+.M......
+.....+..
+........
+........
+........

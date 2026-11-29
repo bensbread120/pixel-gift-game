@@ -2,22 +2,19 @@
 
     tools/.venv/Scripts/python tools/make_maps.py
 
-The maps are drawn below as two grids of the same size: ground (one
-character per cell; GROUND in tiles.py says what each means) and objects
-(props and markers, from PROP_CHARS and MARKER_CHARS). The interiors are
-drawn by hand; the village is laid out with a few helpers so the route, its
-grassy margins (Hero can wander a little) and the forest boundary stay
-consistent. Each map file lists its flags, the ground, every prop by name
-(a tree on each forest cell) and the named markers; the game reads them at
-startup, so a new map or prop never needs the game rebuilt. The format is
-described in sdl3-demo/world.h.
+The interiors (bedroom, living room) are drawn below by hand as two grids of
+the same size: ground (one character per cell; GROUND in tiles.py says what
+each means) and objects (props and markers, from PROP_CHARS and
+MARKER_CHARS). The village is generated for each gift by village.py, from
+the stops the buyer picked (landmarks.py) and a seed. Each map file lists its
+flags, the ground, every prop by name (a tree on each forest cell) and the
+named markers; the game reads them at startup, so a new map or prop never
+needs the game rebuilt. The format is described in sdl3-demo/world.h.
 
-Every theme shares these maps; a theme can add a few props of its own
-(DECOR, such as the snowy village's snowman). This script writes the
-template's maps (summer); make_art.generate() writes each gift's for its theme.
+This script writes the template's maps (summer, the classic six stops);
+make_art.generate() writes each gift's for its theme and stops.
 """
 import os
-import random
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(ROOT, 'assets')
@@ -65,22 +62,11 @@ PROP_CHARS = {
     'm': 'picnic_mat', 'k': 'basket', 'n': 'signpost', 'L': 'lamppost',
     'd': 'duck', 'q': 'critter',
 }
-MARKER_CHARS = {
-    '@': 'hero', '&': 'pet', 'b': 'partner',
-    '1': 'stop1', '2': 'stop2', '3': 'stop3', '4': 'stop4', '5': 'stop5', '6': 'stop6',
-    '7': 'picnic',   # where the pet stops at the end, by the picnic mat
-}
+MARKER_CHARS = {'@': 'hero', '&': 'pet'}   # in the interiors' grids
 
 # Props placed by position rather than in the object grids (a rug lies under
 # whatever stands on it): map -> [(prop, column, row of its top-left cell)].
 RUGS = {'bedroom': [('rug', 2, 2)], 'living': [('rug', 2, 2)]}
-
-# Extra props a theme adds, by position: theme -> map -> [(prop, column, row)].
-# Keep them off the route and the stops (they're solid). Their sprites come
-# from the same theme (props.THEMES).
-DECOR = {
-    'winter': {'village': [('snowman', 9, 5)]},   # by the hero's front door
-}
 
 # Each map's flags (see sdl3-demo/world.h).
 FLAGS = {
@@ -131,156 +117,8 @@ LIVING = ([
     "..........",
 ])
 
-# ---------------------------------------------------------------------------
-# Village
-# ---------------------------------------------------------------------------
-W, H = 62, 44
-
-
-class Grid:
-    def __init__(self):
-        self.g = [['T'] * W for _ in range(H)]   # forest everywhere to start
-        self.o = [['.'] * W for _ in range(H)]
-
-    def ground(self, x, y, ch):
-        if 0 <= x < W and 0 <= y < H:
-            self.g[y][x] = ch
-
-    def obj(self, x, y, ch):
-        self.o[y][x] = ch
-
-    def rect(self, x0, y0, x1, y1, ch=',', only=None):
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                if only is None or self.g[y][x] in only:
-                    self.ground(x, y, ch)
-
-    def ellipse(self, cx, cy, rx, ry, ch=',', only=None):
-        for y in range(int(cy - ry), int(cy + ry) + 1):
-            for x in range(int(cx - rx), int(cx + rx) + 1):
-                if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0:
-                    if 0 <= x < W and 0 <= y < H and (only is None or self.g[y][x] in only):
-                        self.ground(x, y, ch)
-
-    def route(self, pts, margin=2):
-        """A 2-wide path along axis-aligned segments, with grass either side."""
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            lx, hx = min(x0, x1), max(x0, x1)
-            ly, hy = min(y0, y1), max(y0, y1)
-            self.rect(lx - margin, ly - margin, hx + 1 + margin, hy + 1 + margin, ',', only='T')
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            lx, hx = min(x0, x1), max(x0, x1)
-            ly, hy = min(y0, y1), max(y0, y1)
-            for y in range(ly, hy + 2):
-                for x in range(lx, hx + 2):
-                    if self.g[y][x] == '~':
-                        self.ground(x, y, 'H' if y0 == y1 else 'I')  # bridge
-                    elif self.g[y][x] not in 'HI':
-                        self.ground(x, y, '=')
-
-    def text(self, layer):
-        return [''.join(r) for r in layer]
-
-
-def village():
-    g = Grid()
-    rnd = random.Random(7)
-
-    # --- clearings -----------------------------------------------------------
-    g.rect(2, 2, 21, 15)                    # home + village square
-    g.ellipse(31, 8, 8, 6.5)                # big tree glade
-    g.ellipse(38, 21, 8, 5)                 # dragon's hollow
-    g.rect(3, 26, 15, 37)                   # market corner
-    g.rect(26, 29, 37, 39)                  # flower garden
-    g.ellipse(50, 33, 10, 8)                # the field (kept apart from the
-    g.rect(44, 27, 57, 39, only='T')        # hollow so there's no shortcut)
-
-    # --- the stream and the duck pond ----------------------------------------
-    for y in range(16, H - 2):
-        g.ground(23, y, '~'); g.ground(24, y, '~')
-    g.ellipse(20, 29, 4.5, 3, '~')
-
-    # --- the route Pet takes ------------------------------------------------
-    g.route([(7, 6), (7, 11), (16, 11), (16, 10), (29, 10), (33, 10), (33, 23), (21, 23), (9, 23), (9, 33),
-             (21, 33), (31, 33), (45, 33), (45, 30)])
-
-    # --- long grass and wildflowers in the field -------------------------------
-    for y in range(H):
-        for x in range(40, W):
-            if g.g[y][x] == ',' and y >= 27:
-                g.ground(x, y, 'w' if rnd.random() < 0.18 else 'l')
-
-    # --- decoration: flowers in the grass, a few rocks and lone trees ---------
-    for y in range(H):
-        for x in range(W):
-            if g.g[y][x] == ',' and rnd.random() < 0.08:
-                g.ground(x, y, ';')
-
-    # --- buildings and landmarks (objects anchor at their footprint's top-left)
-    g.obj(6, 4, 'C')     # Hero's cottage (door at 7,5)
-    g.obj(14, 3, 'D')
-    g.obj(17, 6, 'G')
-    g.obj(3, 9, 'G')
-    g.obj(12, 7, 'F')    # stop 1: the fountain (footprint 12..14, 7..8)
-    g.obj(30, 6, 'Y')    # stop 2: the big tree (trunk 30..31, 6)
-    g.obj(37, 19, 'R')   # stop 3: the dragon (37..40, 19..20)
-    g.obj(17, 29, 'd'); g.obj(20, 28, 'd'); g.obj(19, 31, 'd')  # stop 4: ducks
-    g.obj(5, 29, 'M')    # stop 5: the bakery stall (5..7, 29..30)
-    g.obj(31, 31, 'q')   # stop 6: an animal in a gap in the hedge (a possum; a deer in the snow)
-    g.obj(47, 31, 'm')   # stop 7: the picnic mat (47..49, 31..33)
-    g.obj(48, 32, 'b')   # Partner, sitting in the middle of the mat
-    g.obj(50, 31, 'k')   # picnic basket
-
-    # the hedge either side of it, flowerbeds in the garden
-    for x in range(28, 36):
-        if x != 31:
-            g.ground(x, 31, 'h')
-    for (x0, y0) in ((27, 36), (31, 36), (35, 36)):
-        g.rect(x0, y0, x0 + 1, y0 + 1, '*')
-    for (x0, y0) in ((27, 29), (34, 29)):
-        g.rect(x0, y0, x0 + 1, y0, '*')
-    # rocks round the dragon's hollow
-    for (x, y) in ((32, 18), (43, 18), (44, 22), (31, 25), (42, 25)):
-        g.ground(x, y, 'o')
-    # lamp posts and a signpost in the village
-    g.obj(5, 12, 'L'); g.obj(18, 12, 'L'); g.obj(11, 6, 'n')
-    # fences along the market corner
-    for x in range(3, 8):
-        g.ground(x, 26, 'f')
-    for y in range(26, 29):
-        g.ground(3, y, 'f')
-
-    # --- patches of tufty grass, so the lawn isn't one flat green (plain snow in
-    # winter): smooth noise a few tiles across, so they come in clumps
-    for y in range(H):
-        for x in range(W):
-            if g.g[y][x] == ',' and patchiness(x, y) > 0.58:
-                g.ground(x, y, "'")
-
-    # --- markers -----------------------------------------------------------------
-    g.obj(7, 6, '@')     # Hero steps out of the front door
-    g.obj(8, 7, '&')     # Pet waits for her
-    g.obj(14, 10, '1')   # Pet's spot at each stop
-    g.obj(31, 8, '2')
-    g.obj(35, 21, '3')
-    g.obj(20, 25, '4')
-    g.obj(7, 31, '5')
-    g.obj(31, 32, '6')
-    g.obj(46, 32, '7')
-    return g.text(g.g), g.text(g.o)
-
-
-def patchiness(x, y, size=3.0, seed=11):
-    """Smooth value noise between 0 and 1, `size` cells across: where the lawn
-    gets its patches of tufty grass."""
-    def corner(i, j):
-        return random.Random(i * 7919 + j * 104729 + seed).random()
-    fx, fy = x / size, y / size
-    i, j = int(fx // 1), int(fy // 1)
-    u, v = fx - i, fy - j
-    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
-    a, b, c, d = corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1)
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+# The village's seed and stops for the template's own assets/ (the placeholder gift).
+TEMPLATE_SEED = 1
 
 
 def tree_kind(c, r):
@@ -292,32 +130,37 @@ def tree_kind(c, r):
     return 'tree1' if h % 5 == 0 else 'tree2' if mixed % 7 == 0 else 'tree0'
 
 
-def write(name, layers, assets=ASSETS, theme='summer'):
-    ground, objects = layers
-    assert len(ground) == len(objects), name
-    for a, b in zip(ground, objects):
-        assert len(a) == len(b) == len(ground[0]), (name, a, b)
-    # props in reading order, a forest cell's tree first: characters standing
-    # on the same row are drawn in this order
-    props, markers = list(RUGS.get(name, [])), []
-    for prop, c, r in DECOR.get(theme, {}).get(name, []):
-        if ground[r][c] not in ",;'" or objects[r][c] != '.':
-            raise SystemExit(f'DECOR {theme}/{name}: {prop} at {c},{r} is not on open ground')
-        props.append((prop, c, r))
+def from_grids(ground, objects):
+    """An interior's grids -> (ground rows, props, markers)."""
+    assert len(ground) == len(objects)
+    props, markers = [], []
     for r, (grow, orow) in enumerate(zip(ground, objects)):
-        for c, (g, o) in enumerate(zip(grow, orow)):
-            if g == 'T':
-                props.append((tree_kind(c, r), c, r))
+        assert len(grow) == len(orow) == len(ground[0]), (grow, orow)
+        for c, o in enumerate(orow):
             if o in PROP_CHARS:
                 props.append((PROP_CHARS[o], c, r))
             elif o in MARKER_CHARS:
                 markers.append((MARKER_CHARS[o], c, r))
             elif o not in '. ':
-                raise SystemExit(f'{name}: no prop or marker for {o!r} at {c},{r}')
+                raise SystemExit(f'no prop or marker for {o!r} at {c},{r}')
+    return ground, props, markers
+
+
+def write(name, ground, props, markers, assets=ASSETS):
+    """One map file: its flags, the ground, every prop (a tree on each forest
+    cell first, then the rest by row: characters on the same row are drawn in
+    this order) and its markers."""
+    order = list(RUGS.get(name, []))
+    by_row = {}
+    for p, c, r in props:
+        by_row.setdefault(r, []).append((c, 1, p))
+    for r, row in enumerate(ground):
+        here = by_row.get(r, []) + [(c, 0, tree_kind(c, r)) for c, g in enumerate(row) if g == 'T']
+        order += [(p, c, r) for c, _, p in sorted(here)]
     lines = [f'# {name} map -- written by tools/make_maps.py; the format is described in sdl3-demo/world.h']
     lines += FLAGS.get(name, [])
-    lines += ['ground'] + ground
-    lines += ['props'] + [f'{p} {c} {r}' for p, c, r in props]
+    lines += ['ground'] + list(ground)
+    lines += ['props'] + [f'{p} {c} {r}' for p, c, r in order]
     lines += ['markers'] + [f'{m} {c} {r}' for m, c, r in markers]
     out = os.path.join(assets, 'maps')
     os.makedirs(out, exist_ok=True)
@@ -337,15 +180,42 @@ def write_props(assets=ASSETS):
         f.write('\n'.join(lines) + '\n')
 
 
-def generate(assets=ASSETS, theme='summer'):
-    """props.txt and every map, with the theme's extra props (DECOR).
-    make_art.generate() calls this, so each gift gets its theme's maps."""
+def generate(assets=ASSETS, theme='summer', stops=None, seed=TEMPLATE_SEED, keep=None):
+    """props.txt and every map: the interiors, and the village generated for
+    these stops (landmark ids in walking order; the classic six if None) and
+    seed. make_art.generate() calls this, so each gift gets its own village.
+
+    keep: a file to keep the village in (a gift's orders/<id>/village.json).
+    The first build writes it; later builds use it again while the stops, seed
+    and theme are the same, so a gift's map never changes when the generator
+    or a landmark's layout does. Delete it (or change the seed) for a new one.
+
+    Returns (the village (village.Village), whether it was kept from before)."""
+    import json
+    import landmarks
+    import village
+    stops = list(stops or landmarks.CLASSIC)
     write_props(assets)
-    write('bedroom', BEDROOM, assets, theme)
-    write('living', LIVING, assets, theme)
-    write('village', village(), assets, theme)
+    write('bedroom', *from_grids(*BEDROOM), assets)
+    write('living', *from_grids(*LIVING), assets)
+    v, kept = None, False
+    if keep and os.path.exists(keep):
+        with open(keep, encoding='utf-8') as f:
+            saved = json.load(f)
+        if (saved.get('stops'), saved.get('seed'), saved.get('theme')) == (stops, seed, theme):
+            v = village.Village(saved['ground'], [tuple(p) for p in saved['props']],
+                                [tuple(m) for m in saved['markers']], seed, 0, saved.get('stream', False))
+            kept = True
+    if v is None:
+        v = village.generate(stops, seed, theme)
+        if keep:
+            with open(keep, 'w', encoding='utf-8', newline='\n') as f:
+                json.dump({'stops': stops, 'seed': seed, 'theme': theme, 'stream': v.stream,
+                           'ground': v.ground, 'props': v.props, 'markers': v.markers}, f)
+    write('village', v.ground, v.props, v.markers, assets)
+    return v, kept
 
 
 if __name__ == '__main__':
-    generate()
-    print('props and maps written to', ASSETS)
+    v, _ = generate()
+    print(f'props and maps written to {ASSETS} (village {len(v.ground[0])}x{len(v.ground)}, seed {v.seed})')

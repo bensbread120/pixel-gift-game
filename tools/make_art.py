@@ -18,8 +18,8 @@ when it's written out, so a tile is 32x32 in the game and one art pixel is
 
 so it can be regenerated at any time, and the game reads it all at startup:
 new sprites and tiles never need the game rebuilt. tools/gift.py calls
-generate() for each gift with its looks and theme. Memory photos
-(memory1.jpg ... memory6.jpg) are read from art-src/photos/ (kept out of git)
+generate() for each gift with its looks, theme, stops and seed. Memory photos
+(memory1.jpg, memory2.jpg, ..., one per stop) are read from art-src/photos/ (kept out of git)
 and pixelated into assets/memories/ in the palette; any missing ones get a
 drawn placeholder.
 
@@ -39,6 +39,7 @@ import people
 import pets
 import props
 import tiles
+import landmarks
 import make_maps
 import looks as looks_mod
 import palette as pal
@@ -63,7 +64,6 @@ CROPS = {}
 
 # Memory cards the story expects (assets/memories/<name>.png). Any without a
 # photo in art-src/photos/ get a drawn placeholder.
-MEMORY_NAMES = [f'memory{i}' for i in range(1, 7)]
 
 
 def template_looks():
@@ -132,15 +132,18 @@ def placeholder_card(index):
     return pal.snap(img)
 
 
-def pixelate_photos(assets, photos_dir, crops):
-    """Turn each <photos_dir>/memoryN.* into a chunky pixel-art memory card,
-    and draw a placeholder for any memory that has no photo."""
+def pixelate_photos(assets, photos_dir, crops, count=6):
+    """Turn each <photos_dir>/memoryN.* (N up to `count`, one per stop) into a
+    chunky pixel-art memory card, and draw a placeholder for any memory that
+    has no photo."""
     out_dir = os.path.join(assets, 'memories')
     os.makedirs(out_dir, exist_ok=True)
     made = []
+    names = [f'memory{i}' for i in range(1, count + 1)]
     photos = sorted(glob.glob(os.path.join(photos_dir, 'memory*.*'))) if os.path.isdir(photos_dir) else []
+    photos = [p for p in photos if os.path.splitext(os.path.basename(p))[0] in names]
     have = {os.path.splitext(os.path.basename(p))[0] for p in photos}
-    for i, name in enumerate(MEMORY_NAMES):
+    for i, name in enumerate(names):
         if name not in have:
             img = placeholder_card(i).resize((116 * PHOTO_SCALE, 92 * PHOTO_SCALE), Image.NEAREST)
             img.save(os.path.join(out_dir, name + '.png'))
@@ -225,9 +228,12 @@ def hand_sprite(name, frames):
     return img
 
 
-def generate(assets=ASSETS, photos_dir=PHOTOS, crops=None, looks=None, theme='summer'):
+def generate(assets=ASSETS, photos_dir=PHOTOS, crops=None, looks=None, theme='summer', stops=None, seed=None,
+             keep_village=None):
     """Draw everything into `assets`. tools/gift.py calls this for each gift,
-    with the gift's folders, looks (see looks.py) and theme."""
+    with the gift's folders, looks (see looks.py), theme, stops (landmark ids,
+    one per memory; the classic six if None), the seed its village is
+    generated from, and the file its village is kept in (make_maps.generate)."""
     os.makedirs(os.path.join(assets, 'sprites'), exist_ok=True)
     entries = build_atlas(assets, theme)
     frames, by_hand = [], []
@@ -248,8 +254,12 @@ def generate(assets=ASSETS, photos_dir=PHOTOS, crops=None, looks=None, theme='su
         if f.endswith('.png') and f not in made:
             os.remove(os.path.join(assets, 'sprites', f))
     write_manifests(assets, entries, frames, theme)
-    make_maps.generate(assets, theme)   # the maps, with the theme's extra props
-    memories = pixelate_photos(assets, photos_dir, CROPS if crops is None else crops)
+    v, kept = make_maps.generate(assets, theme, stops, make_maps.TEMPLATE_SEED if seed is None else seed, keep_village)
+    how = (f'kept from {os.path.basename(keep_village)}' if kept else
+           f'laid out in {v.attempts} {"try" if v.attempts == 1 else "tries"}')
+    print(f'village: {len(v.ground[0])}x{len(v.ground)}, seed {v.seed}, {"a stream, " if v.stream else ""}{how}')
+    memories = pixelate_photos(assets, photos_dir, CROPS if crops is None else crops,
+                               len(stops or landmarks.CLASSIC))
     print(f'atlas: {sum(e[2] for e in entries)} tiles, sprites: {len(frames)}, memories: {memories}')
     if by_hand:
         print(f'hand-edited sprites from art-src/sprites: {by_hand}')

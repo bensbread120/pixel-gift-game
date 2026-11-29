@@ -8,7 +8,14 @@
 The buyer fills in the order form (web/order/index.html, hosted at /order/)
 and pastes the text it makes into an Etsy message. Save that text to a file,
 then `import` it. Photos for the "with photos" package go in
-orders/<id>/photos/ as memory1.jpg ... memory6.jpg.
+orders/<id>/photos/ as memory1.jpg, memory2.jpg, ... (one per memory).
+
+A gift has 3 to 6 memories, each at a stop on the walk with a landmark the
+buyer picked (`stops` in order.json, one landmark id per memory, in walking
+order; see tools/landmarks.py). The village is generated for the gift from
+its stops and a seed (tools/village.py): `seed` in order.json if it has one,
+else a number made from the order's id, so rebuilding gives the same village.
+Set a new `seed` and rebuild for another layout.
 
 orders/ and site/ hold buyers' names, words and photos, so neither is
 committed. Each order gets:
@@ -16,6 +23,9 @@ committed. Each order gets:
     orders/<id>/order.json      the order; edit and rebuild to fix anything
     orders/<id>/photos/         buyer photos (delete after delivery)
     orders/<id>/assets/         the game's assets for this gift (generated)
+    orders/<id>/village.json    the gift's village, as first generated: later builds
+                                use it again, so the map never changes (delete it, or
+                                set a new `seed`, for a new layout)
     orders/<id>/delivery/       what the buyer gets:
         <Title>.html            offline copy to keep: one file, opens from disk
         online.html             the same game, encrypted with the gift's password
@@ -40,6 +50,7 @@ import sys
 import threading
 import unicodedata
 import webbrowser
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, 'tools')
@@ -131,7 +142,8 @@ def parse_form(text):
     if start < 0 or end < 0:
         sys.exit('No order found: the text needs the "=== Pixel gift order" and "=== End of order ===" lines.')
     lines = text[start:end].split('\n')[1:]
-    order = {'hero': {}, 'partner': {}, 'pet': {}, 'memories': [{} for _ in range(6)]}
+    order = {'hero': {}, 'partner': {}, 'pet': {}}
+    memories = {}
     section = None
     for i, line in enumerate(lines):
         line = line.strip()
@@ -149,14 +161,19 @@ def parse_form(text):
             continue
         key, value = (s.strip() for s in line.split(':', 1))
         key = key.lower()
-        m = re.match(r'memory (\d) (title|caption)', key)
-        if m and 1 <= int(m.group(1)) <= 6:
-            order['memories'][int(m.group(1)) - 1][m.group(2)] = value
+        m = re.match(r'memory (\d+) (title|caption|landmark)', key)
+        if m:
+            memories.setdefault(int(m.group(1)), {})[m.group(2)] = value
         elif section in ('hero', 'partner', 'pet'):
             order[section][key] = value
         else:
             order[key.replace(' ', '_')] = value
     order['package'] = 'photos' if 'photo' in order.get('package', '').lower() else 'basic'
+    # memories in number order; their landmarks, if the form asked, are the stops
+    ordered = [memories[n] for n in sorted(memories)]
+    if ordered and all(m.get('landmark') for m in ordered):
+        order['stops'] = [m['landmark'].strip().lower() for m in ordered]
+    order['memories'] = [{k: v for k, v in m.items() if k != 'landmark'} for m in ordered]
     return order
 
 
@@ -187,7 +204,8 @@ def cmd_import(args):
         json.dump(order, f, indent=2, ensure_ascii=False)
     print(f'wrote {os.path.relpath(path, ROOT)}')
     if order['package'] == 'photos':
-        print(f'photos package: save the buyer\'s photos as {os.path.relpath(folder, ROOT)}/photos/memory1.jpg ... memory6.jpg')
+        print(f'photos package: save the buyer\'s photos as {os.path.relpath(folder, ROOT)}/photos/'
+              f'memory1.jpg ... memory{len(order["memories"])}.jpg')
     _, warnings, errors = validate(order)
     report(warnings, errors)
     print(f'next: check the order, then  tools/.venv/Scripts/python tools/gift.py build {oid}')
@@ -215,13 +233,19 @@ def validate(order):
     for key in ('title', 'dedication', 'final_line'):
         t[key] = clean(order.get(key, ''), key, warnings)
         check_length(t[key], LIMITS[key], key, errors)
-    for i, m in enumerate(order.get('memories', [])[:6]):
+    memories = order.get('memories', [])
+    for i, m in enumerate(memories):
         for part in ('title', 'caption'):
             v = clean(m.get(part, ''), f'memory {i + 1} {part}', warnings)
             check_length(v, LIMITS['memory_' + part], f'memory {i + 1} {part}', errors)
             t[f'memory{i + 1}_{part}'] = v
-    if len(order.get('memories', [])) < 6:
-        errors.append('the order needs six memories')
+    t['memories'] = len(memories)
+    sys.path.insert(0, TOOLS)
+    import landmarks
+    stops = stops_of(order)
+    if order.get('stops') is not None and len(stops) != len(memories):
+        errors.append(f'the order has {len(memories)} memories but {len(stops)} stops; it needs one stop per memory')
+    errors += landmarks.check(stops)
     t['message'] = clean(order.get('message', ''), 'message', warnings)
     check_length(t['message'], LIMITS['message'], 'message', errors)
     if len({t['hero'].lower(), t['partner'].lower(), t['pet'].lower()}) < 3:
@@ -240,6 +264,24 @@ def validate(order):
     elif not os.path.exists(story_path(order)):
         errors.append(f'no story {story_name(order)!r}: expected {os.path.relpath(story_path(order), ROOT)}')
     return t, warnings, errors
+
+
+def stops_of(order):
+    """The order's stops (landmark ids, one per memory): its own, or for an
+    order from before stops could be chosen, the classic walk's first few."""
+    sys.path.insert(0, TOOLS)
+    import landmarks
+    if order.get('stops') is not None:
+        return [str(s).strip().lower() for s in order['stops']]
+    return landmarks.CLASSIC[:len(order.get('memories', []))]
+
+
+def seed_of(order):
+    """The seed the gift's village is generated from: the order's `seed`, or
+    a number made from its id (the same every build)."""
+    if order.get('seed') is not None:
+        return int(order['seed'])
+    return zlib.crc32(order['id'].encode()) % 100000
 
 
 def story_name(order):
@@ -276,7 +318,7 @@ def escape(value):
 
 def write_gift_txt(text, path):
     keys = ['hero', 'partner', 'pet', 'title', 'dedication', 'final_line']
-    keys += [f'memory{i}_{p}' for i in range(1, 7) for p in ('title', 'caption')]
+    keys += [f'memory{i}_{p}' for i in range(1, text['memories'] + 1) for p in ('title', 'caption')]
     keys.append('message')
     lines = ['# Written by tools/gift.py from order.json: edit that and rebuild instead.']
     lines += [f'{k}: {escape(text[k])}' for k in keys]
@@ -291,22 +333,25 @@ def write_story_txt(order, text, path):
     names = {role: text[role] for role in story.ROLES}
     pronouns = {role: order.get(role, {}).get('pronouns') for role in story.ROLES}
     with open(story_path(order), encoding='ascii') as f:
-        filled = story.expand(f.read(), names, pronouns)
+        filled = story.expand(f.read(), names, pronouns, stops_of(order), order.get('theme', 'summer'))
     with open(path, 'w', encoding='ascii', newline='\n') as f:
         f.write(filled)
 
 
 def make_assets(order, text, folder):
-    """The template's assets, recoloured for this gift, with its memory cards, words and story."""
+    """The template's assets, recoloured for this gift, with its memory cards,
+    words, story and village (kept in village.json after the first build)."""
     sys.path.insert(0, TOOLS)
     import make_art
     assets = os.path.join(folder, 'assets')
     if os.path.isdir(assets):
         shutil.rmtree(assets)
-    shutil.copytree(TEMPLATE_ASSETS, assets, ignore=shutil.ignore_patterns('*.aseprite', 'memories'))
+    shutil.copytree(TEMPLATE_ASSETS, assets, ignore=shutil.ignore_patterns('*.aseprite', 'memories', 'maps'))
     photos = os.path.join(folder, 'photos')
     make_art.generate(assets=assets, photos_dir=photos, crops=order.get('crops', {}),
-                      looks=gift_looks(order), theme=order.get('theme', 'summer'))
+                      looks=gift_looks(order), theme=order.get('theme', 'summer'),
+                      stops=stops_of(order), seed=seed_of(order),
+                      keep_village=os.path.join(folder, 'village.json'))
     write_gift_txt(text, os.path.join(assets, 'gift.txt'))
     write_story_txt(order, text, os.path.join(assets, 'story.txt'))
     have = [f for f in os.listdir(photos) if f.startswith('memory')] if os.path.isdir(photos) else []
@@ -455,7 +500,7 @@ def cmd_build(args):
     if errors:
         sys.exit('fix order.json and build again')
     assets, photos = make_assets(order, text, folder)
-    if order['package'] == 'photos' and len(photos) < 6:
+    if order['package'] == 'photos' and len(photos) < len(order['memories']):
         print(f'  warning: photos package, but only {len(photos)} photos in {folder}/photos; the rest get drawn cards')
 
     out = os.path.join(folder, 'delivery')

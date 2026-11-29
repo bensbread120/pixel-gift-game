@@ -1,0 +1,28 @@
+# An animal in a gap in a hedge: a possum in summer, a deer in the snow
+# (props.THEMES picks the critter's art). The hedge comes with it.
+
+label | The possum in the hedge
+label winter | The deer by the hedge
+say | I thought I saw a possum!
+say winter | Shh! A deer! Do you think it's one of Santa's?
+after | It's gone all shy. Come on!
+after winter | It's gone. Off to practise flying, probably.
+look | A possum, peeking out of the hedge.
+look winter | A deer, watching you very calmly.
+
+# the trail runs along below the hedge (as in the old village)
+layout
+ground
+,**,,,,,**,
+,,,,,,,,,,,
+,hhhh,hhhh,
+,,,,,,,,,,,
+===========
+===========
+props
+...........
+...........
+.....q.....
+.....+.....
+...........
+...........

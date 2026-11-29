@@ -1,0 +1,48 @@
+# The fountain: water splashing in a stone basin (frozen in the snow).
+# The format is described at the top of tools/landmarks.py.
+
+label | The fountain
+label winter | The frozen fountain
+say | Ooh, WATER. Hang on, I need a drink.
+say winter | Ooh, a drink! Hang on... the water's gone HARD.
+after | Right! {partner}. Yes. This way!
+look | The fountain's splashing away. Someone's thrown a coin in.
+look winter | Frozen solid. There's a coin stuck in the ice.
+
+# the trail runs along below it
+layout
+ground
+T,,,,,,,T
+,,,,,,,,,
+,,,,,,,,,
+,,,,,,,,,
+,,,,,,,,,
+=========
+=========
+props
+.........
+...F.....
+.......L.
+.........
+....+....
+.........
+.........
+
+# the trail runs down its left side
+layout
+ground
+==,,,,,T
+==,,,,,,
+==,,,,,,
+==,,,,,,
+==,,,,,,
+==,,,,,,
+==,,,,,T
+props
+........
+........
+....F...
+..+.....
+........
+......L.
+........

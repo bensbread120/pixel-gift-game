@@ -22,6 +22,8 @@
 #   message                          the long message, then the final card
 #   inspect <map> <thing> | <text>   what looking at a prop (by name) or ground
 #                                    (by its character) says
+#   stops                            (templates only) the walk's stops, written out by
+#                                    tools/story.py from the chosen landmarks
 #
 # In text, {hero}, {partner} and {pet} are the names. Pronouns follow each
 # gift's choices (or the name, if none): {hero.they}, {hero.them},
@@ -53,46 +55,10 @@ map village
 say pet | Okay! {partner}'s waiting for you somewhere.
 say pet | Don't worry, I know EXACTLY where. Follow me!
 
-label stop1
-pet_go stop1 excited
-wait_near stop1
-say pet | Ooh, WATER. Hang on, I need a drink.
-memory 1
-say pet | Right! {partner}. Yes. This way!
-
-label stop2
-pet_go stop2 excited
-wait_near stop2
-say pet | This tree smells like EVERY dog in the village.
-memory 2
-say pet | Okay, okay, I'm focused now.
-
-label stop3
-pet_go stop3 excited
-wait_near stop3
-say pet | Shh... it's sleeping. I think we could be friends.
-memory 3
-say pet | Fine. Let's go before it wakes up.
-
-label stop4
-pet_go stop4 excited
-wait_near stop4
-say pet | DUCKS.
-memory 4
-say pet | They didn't want to be friends. Onwards!
-
-label stop5
-pet_go stop5 excited
-wait_near stop5
-say pet | Do you smell that? Sausages. I'm sure of it.
-memory 5
-say pet | No sausages. Tragic. This way.
-
-label stop6
-pet_go stop6 excited
-wait_near stop6
-say pet | I thought I saw a possum!
-memory 6
+# The stops, one per memory, from the landmarks the buyer picked
+# (content/landmarks/): each is written out as label stopN, pet_go stopN
+# excited, wait_near stopN, the landmark's line, memory N and its line after.
+stops
 say pet | {partner}'s just past here. I PROMISE.
 
 # --- Scene 3: the field -------------------------------------------------------
