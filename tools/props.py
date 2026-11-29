@@ -6,8 +6,8 @@ Most are PixelLab map objects (art-src/pixellab/objects/, see
 fetch_pixellab.py), cropped to their drawing. Animated props get their other
 frames here, from the first: the fountain's light ripples drift (or glints
 come and go on the frozen one), the sleeping dragon breathes (its body swells
-and its head stays still), the duck bobs, the possum blinks. The extras are
-simple enough to draw in code.
+and its head stays still), the duck bobs. The extras are simple enough to
+draw in code.
 
 Some PixelLab objects came out small for their footprint, so they're enlarged
 here (ENLARGE) instead of being generated again: Scale2x three times, sampled
@@ -38,13 +38,13 @@ THEMES = {
         'tree0': 'tree_round', 'tree1': 'tree_pine', 'tree2': 'tree_autumn', 'bigtree': 'bigtree',
         'cottage_red': 'cottage_red', 'cottage_blue': 'cottage_blue', 'cottage_green': 'cottage_green',
         'fountain': 'fountain', 'dragon': 'dragon', 'stall': 'stall', 'basket': 'basket',
-        'signpost': 'signpost', 'lamppost': 'lamppost', 'duck': 'duck', 'possum': 'possum',
+        'signpost': 'signpost', 'lamppost': 'lamppost', 'duck': 'duck', 'critter': 'possum',
     },
     'winter': {
         'tree0': 'tree_round_snow', 'tree1': 'tree_pine_snow', 'tree2': 'tree_bare_snow', 'bigtree': 'xmas_tree',
         'cottage_red': 'cottage_red_snow', 'cottage_blue': 'cottage_blue_snow', 'cottage_green': 'cottage_green_snow',
         'fountain': 'fountain_frozen', 'dragon': 'dragon_snow', 'stall': 'stall_xmas', 'basket': 'basket',
-        'signpost': 'signpost_snow', 'lamppost': 'lamppost_snow', 'duck': 'duck', 'possum': 'possum_snow',
+        'signpost': 'signpost_snow', 'lamppost': 'lamppost_snow', 'duck': 'duck', 'critter': 'deer',
         'plant': 'poinsettia', 'snowman': 'snowman',
     },
 }
@@ -81,11 +81,6 @@ DRAGONS = {
     'dragon_snow': {'eyes': [], 'body': {'head_right': 33, 'body_left': 37, 'back_top': 15, 'ground': 36}},
 }
 DRAGON_BREATH = [0, 1, 1, 0]
-# Each possum's eyes: (x0, y0, x1, y1, the row the shut eye's line is drawn
-# on). It blinks on one frame in POSSUM_BLINK. At 16 px its eyes are a pixel
-# or two, so none are listed and it just sits.
-POSSUMS = {'possum': [], 'possum_snow': []}
-POSSUM_BLINK = 8
 
 
 @functools.lru_cache(maxsize=None)
@@ -281,25 +276,6 @@ def breathe(img, amount, head_right, body_left, back_top, ground):
     return out
 
 
-def blink(img, eyes):
-    """Eyes shut for a moment: each eye becomes the face around it, with a
-    dark line across it."""
-    out = img.copy()
-    p = out.load()
-    for x0, y0, x1, y1, line in eyes:
-        face = {}
-        for x in range(x0 - 2, x1 + 3):
-            for y in range(y0 - 2, y1 + 3):
-                c = p[x, y]
-                if c[3] and not (x0 <= x <= x1 and y0 <= y <= y1) and rc.hsv(c)[1] < 0.25 and rc.hsv(c)[2] > 0.6:
-                    face[c] = face.get(c, 0) + 1
-        skin = rc.most_common(face)
-        for x in range(x0, x1 + 1):
-            for y in range(y0, y1 + 1):
-                p[x, y] = OUTLINE if y == line else skin
-    return out
-
-
 def bob(img, dy=1):
     out = Image.new('RGBA', (img.width, img.height + dy), CLEAR)
     out.alpha_composite(img, (0, dy))
@@ -486,7 +462,7 @@ def sprites(theme='summer', sleeper_head=None):
     names = THEMES[theme]
     out = {}
     for name, src in names.items():
-        if name in ('fountain', 'dragon', 'duck', 'possum') or name in INDOORS:
+        if name in ('fountain', 'dragon', 'duck') or name in INDOORS:
             continue
         img = obj(src)
         if name in SNOW_UNDER.get(theme, []):
@@ -509,10 +485,6 @@ def sprites(theme='summer', sleeper_head=None):
     canvas = Image.new('RGBA', (duck.width, duck.height + 1), CLEAR)   # room to bob
     canvas.alpha_composite(duck, (0, 0))
     out['duck'] = (strip([canvas, bob(canvas)]), 2)
-    pos = obj(names['possum'])
-    box = pos.getbbox()
-    shut = blink(pos, POSSUMS[names['possum']]).crop(box)
-    out['possum'] = (strip([pos.crop(box)] * (POSSUM_BLINK - 1) + [shut]), POSSUM_BLINK)
     for name, src in INDOORS.items():
         out[name] = (crop(obj(names.get(name, src))), 1)
     out['rug'] = (rug(), 1)

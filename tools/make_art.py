@@ -241,6 +241,12 @@ def generate(assets=ASSETS, photos_dir=PHOTOS, crops=None, looks=None, theme='su
         else:
             upscale(img, person).save(out)
         frames.append((name, n))
+    # a sprite from an older build (the possum before it became `critter`)
+    # would otherwise ride along in the gift, since gift.py packs the folder
+    made = {name + '.png' for name, _ in frames}
+    for f in os.listdir(os.path.join(assets, 'sprites')):
+        if f.endswith('.png') and f not in made:
+            os.remove(os.path.join(assets, 'sprites', f))
     write_manifests(assets, entries, frames, theme)
     make_maps.generate(assets, theme)   # the maps, with the theme's extra props
     memories = pixelate_photos(assets, photos_dir, CROPS if crops is None else crops)

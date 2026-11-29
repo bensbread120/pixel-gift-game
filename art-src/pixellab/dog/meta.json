@@ -1,6 +1,6 @@
 {
  "Idle": {
-  "id": "1f9c6362-d284-4d70-9125-6d32823870ac",
+  "id": "f894282a-74e8-4cc3-aeb7-919526392f6e",
   "size": {
    "width": 32,
    "height": 32
@@ -8,8 +8,11 @@
   "animations": {
    "walk": {
     "east": 4,
-    "south": 4,
-    "north": 4
+    "north": 4,
+    "south": 4
+   },
+   "walk_s": {
+    "south": 4
    },
    "sit": {
     "south": 4

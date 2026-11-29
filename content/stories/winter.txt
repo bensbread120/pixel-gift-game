@@ -67,7 +67,7 @@ say pet | Gingerbread. No sausages. Tragic. This way.
 label stop6
 pet_go stop6 excited
 wait_near stop6
-say pet | I thought I saw a possum! In the snowy hedge!
+say pet | Shh! A deer! Do you think it's one of Santa's?
 memory 6
 say pet | {partner}'s just past here. I PROMISE.
 

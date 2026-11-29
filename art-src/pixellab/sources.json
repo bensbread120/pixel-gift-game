@@ -54,11 +54,12 @@
       }
     },
     "dog": {
-      "id": "1f9c6362-d284-4d70-9125-6d32823870ac",
+      "id": "f894282a-74e8-4cc3-aeb7-919526392f6e",
       "states": {
         "Idle": {
           "animations": [
             "walk",
+            "walk_s",
             "sit",
             "sleep"
           ]
@@ -66,7 +67,7 @@
       }
     },
     "cat": {
-      "id": "57ec59cd-892a-4ef2-9819-ef53c0f31a9c",
+      "id": "fd137b71-d116-4fea-8047-4efc32b71eda",
       "states": {
         "Idle": {
           "animations": [
@@ -108,7 +109,7 @@
     "signpost": "https://api.pixellab.ai/mcp/objects/7d87ec84-ef38-481e-8e89-f9ca33495b4f/download",
     "lamppost": "https://api.pixellab.ai/mcp/objects/60331366-e532-4d76-b89c-a7966544a7dd/download",
     "duck": "https://api.pixellab.ai/mcp/objects/b17d0e55-eb0c-4af0-823c-393ca034f852/download",
-    "possum": "https://api.pixellab.ai/mcp/objects/95202b76-4a03-4783-8a82-be3488197e0f/download",
+    "possum": "https://api.pixellab.ai/mcp/objects/2ab1aa92-b8f3-4223-b82d-5549204f5e0f/download",
     "rock": "https://api.pixellab.ai/mcp/objects/d6757c29-1476-4122-a5cd-a471e5789b95/download",
     "planter": "https://api.pixellab.ai/mcp/objects/f477cee7-67c0-4daf-8c31-093d6d517f04/download",
     "tree_bare_snow": "https://api.pixellab.ai/mcp/objects/501cddb8-779f-4da3-bc19-35ca9ec23ff9/download",
@@ -118,7 +119,7 @@
     "dragon_snow": "https://api.pixellab.ai/mcp/objects/bad481a4-cbcd-4167-940a-44b2205210e2/download",
     "stall_xmas": "https://api.pixellab.ai/mcp/objects/9baa32bf-ac96-419f-aa1c-4c8d0768e9d1/download",
     "lamppost_snow": "https://api.pixellab.ai/mcp/objects/6a63b393-ef09-4312-b0f5-e1b7e5514186/download",
-    "possum_snow": "https://api.pixellab.ai/mcp/objects/9b13b18e-e620-44f9-9d32-377d6a6310e5/download",
+    "deer": "https://api.pixellab.ai/mcp/objects/e8a15e2d-54b9-40c9-a06b-fd1f0ee2f675/download",
     "rock_snow": "https://api.pixellab.ai/mcp/objects/c952bd53-8a4b-4801-ba02-0c31b877d3a9/download",
     "planter_snow": "https://api.pixellab.ai/mcp/objects/8ce2d9df-1d89-45cc-a3ce-9177b5eac973/download",
     "snowman": "https://api.pixellab.ai/mcp/objects/bae7de62-68a6-41d2-87f6-f40ce857c072/download",

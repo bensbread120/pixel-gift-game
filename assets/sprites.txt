@@ -33,10 +33,10 @@ stall 1
 basket 1
 signpost 1
 lamppost 1
+critter 1
 fountain 2
 dragon 4
 duck 2
-possum 8
 bed 1
 bookshelf 1
 plant 1

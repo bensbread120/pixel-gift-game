@@ -81,6 +81,89 @@ CALM = {
     'snow_path': [('mint', 'cream', 0.3, 6)],
 }
 
+# The summer lawn is drawn here, the way the anniversary game drew its grass:
+# plain green with a light speck here and there, and little "v" tufts (two
+# dark blades either side of a lit one). PixelLab's grass was flat green with
+# a few lime dots in a regular pattern. The lawn replaces PixelLab's grass in
+# every summer tileset too (LAWN_SETS: which terrain of each is the grass),
+# so the grass along paths, water, hedges and the field matches the open lawn.
+# Tufts only go on the open lawn's own tiles: a tuft cut in half where a
+# bank tile is put together would show.
+LAWN = {'base': 'green', 'speck': 'lime', 'density': 0.04, 'tuft': ('deep_teal', 'lime')}
+LAWN_SETS = {'grass_path': 'U', 'grass_water': 'U', 'grass_hedge': 'L', 'grass_meadow': 'U'}
+
+
+def lawn(seed, tufts=0):
+    """A 16 px tile of lawn: specks, and `tufts` tufts kept apart and off the
+    tile's edges."""
+    rnd = random.Random(seed)
+    t = Image.new('RGBA', (T, T), C(LAWN['base']))
+    p = t.load()
+    for y in range(T):
+        for x in range(T):
+            if rnd.random() < LAWN['density']:
+                p[x, y] = C(LAWN['speck'])
+    dark, lit = (C(n) for n in LAWN['tuft'])
+    spots = []
+    for _ in range(tufts):
+        for _try in range(60):
+            x, y = rnd.randrange(1, T - 4), rnd.randrange(2, T - 2)
+            if all(abs(x - a) > 4 or abs(y - b) > 3 for a, b in spots):
+                spots.append((x, y))
+                # clear round it so a speck doesn't touch it, then the tuft
+                for yy in range(y - 2, y + 2):
+                    for xx in range(x - 1, x + 4):
+                        p[xx, yy] = C(LAWN['base'])
+                p[x, y - 1] = dark
+                p[x + 1, y - 1] = lit
+                p[x + 2, y - 1] = dark
+                p[x + 1, y] = dark
+                break
+    return t
+
+
+def lawn_mask(tile, corners, region):
+    """The grass pixels of a corner tile: green (or a lone lime speck in the
+    green) reached from the tile's grass corners without crossing anything
+    else, so a hedge's own green or the field's lime is never taken."""
+    p = tile.load()
+    green, lime = C('green')[:3], C('lime')[:3]
+
+    def grassy(x, y):
+        c = p[x, y]
+        if not c[3]:
+            return False
+        if c[:3] == green:
+            return True
+        return c[:3] == lime and sum(1 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                                     if 0 <= x + dx < T and 0 <= y + dy < T and p[x + dx, y + dy][:3] == green) >= 3
+    seeds = [xy for xy, k in zip(((0, 0), (T - 1, 0), (0, T - 1), (T - 1, T - 1)), corners) if k == region]
+    seen = {s for s in seeds if grassy(*s)}
+    todo = list(seen)
+    while todo:
+        x, y = todo.pop()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            q = (x + dx, y + dy)
+            if 0 <= q[0] < T and 0 <= q[1] < T and q not in seen and grassy(*q):
+                seen.add(q)
+                todo.append(q)
+    return seen
+
+
+def regrass(tile, corners, region, seed):
+    """A corner tile with its grass redrawn as lawn (specks only). A speck
+    only goes where all eight neighbours are grass too, so none sits on a
+    bank's edge or in a gap of a hedge."""
+    mask = lawn_mask(tile, corners, region)
+    tex = lawn(seed).load()
+    out = tile.copy()
+    p = out.load()
+    for x, y in mask:
+        inner = all((x + dx, y + dy) in mask or not (0 <= x + dx < T and 0 <= y + dy < T)
+                    for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+        p[x, y] = tex[x, y] if inner else C(LAWN['base'])
+    return out
+
 
 def swap(sheet, table):
     lut = {C(a)[:3]: C(b) for a, b in table.items()}
@@ -161,6 +244,9 @@ def wang(name):
         c, b = t['corners'], t['box']
         key = tuple('L' if c[k] == 'lower' else 'U' for k in ('NW', 'NE', 'SW', 'SE'))
         tiles[key] = sheet.crop((b['x'], b['y'], b['x'] + b['width'], b['y'] + b['height']))
+    if name in LAWN_SETS:
+        for i, key in enumerate(sorted(tiles)):
+            tiles[key] = regrass(tiles[key], key, LAWN_SETS[name], 300 + i)
     return tiles
 
 
@@ -259,49 +345,6 @@ def flower_tile(base, seed, colours, count=2):
         for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 1)):
             put(t, x + dx, y + dy, col)
         put(t, x, y, C('gold') if col != C('gold') else C('orange'))
-    return t
-
-
-# Grass tufts on the summer lawn: a few lime blades, lit at the tips. The
-# plain lawn gets the odd one; patches of tufty grass (map character ', laid
-# out with noise in make_maps.py) get two or three a tile, so the lawn isn't
-# one flat green. (Tufts with dark deep-teal roots read as little blue
-# crowns, so they're lime only.)
-TUFTS = [
-    ["L...L",
-     ".L.L.",
-     "..L.."],
-    ["L.L.L",
-     ".LLL."],
-    ["L.L",
-     ".L."],
-    [".L.",
-     "L.L"],
-    ["L..L",
-     ".LL."],
-    ["..L..",
-     "L.L.L",
-     ".L.L."],
-]
-
-
-def tufted(base, seed, count):
-    """Grass with `count` tufts, kept apart and off the tile's edges."""
-    rnd = random.Random(seed)
-    t = base.copy()
-    spots = []
-    for _ in range(count):
-        rows = rnd.choice(TUFTS)
-        w, h = len(rows[0]), len(rows)
-        for _try in range(60):
-            x, y = rnd.randrange(1, T - w), rnd.randrange(1, T - h)
-            if all(x >= a + c + 2 or a >= x + w + 2 or y >= b + d + 2 or b >= y + h + 2 for a, b, c, d in spots):
-                spots.append((x, y, w, h))
-                for j, r in enumerate(rows):
-                    for i, ch in enumerate(r):
-                        if ch == 'L':
-                            put(t, x + i, y + j, C('lime'))
-                break
     return t
 
 
@@ -703,9 +746,10 @@ def tile_groups(theme='summer'):
         grass4 = snow_tiles(grass)
         tufts = grass4                 # no tufts in the snow: the patches are plain snow
     else:
-        # the plain lawn (a tuft on one tile in three) and the tufty patches
-        grass4 = [tufted(g, 70 + i, 1 if i % 3 == 2 else 0) for i, g in enumerate(flips(grass) * 2)]
-        tufts = [tufted(g, 80 + i, 2 + i % 2) for i, g in enumerate(flips(grass) * 3)][:10]
+        # the lawn (two or three tufts a tile, as the anniversary game had),
+        # and the tufty patches a little thicker
+        grass4 = [lawn(70 + i, 2 + i % 2) for i in range(8)]
+        tufts = [lawn(80 + i, 3 + i % 2) for i in range(8)]
     meadow = [frosty_meadow(grass, 60 + i) for i in range(6)] if snowy else         blob_tiles(th['meadow'], margin=0, region='L')
     water, water2 = water_tiles(th['water'], margin=2)
     wl = water_surface(WATER_LOOK[th['water']], 0)   # under the bridges
@@ -716,7 +760,7 @@ def tile_groups(theme='summer'):
         wildflowers = [rosehips(t, 40 + i, 1) for i, t in enumerate(meadow)]
         rock = stand(grass, snowy_rock(obj(th['rock'])), shadow=False)
     else:
-        flowers = [flower_tile(grass4[i], 10 + i, th['flowers']) for i in range(3)]
+        flowers = [flower_tile(lawn(90 + i, 1), 10 + i, th['flowers']) for i in range(3)]
         wildflowers = [flower_tile(t, 40 + i, th['meadow_flowers'], 1) for i, t in enumerate(meadow)]
         rock = stand(grass, obj(th['rock']))
     return [
@@ -733,7 +777,7 @@ def tile_groups(theme='summer'):
         ('FENCE', [fence(grass, m, snowy) for m in range(16)]),
         ('HEDGE', blob_tiles(th['hedge'], margin=1, region='U')),
         ('ROCK', [rock]),
-        ('FLOWERBED', [stand(g, planter, shadow=True) for g in grass4[:3]]),
+        ('FLOWERBED', [stand(g, planter, shadow=True) for g in (grass4[:3] if snowy else [grass] * 3)]),
         ('FLOOR', floor_tiles),
         ('WALL', [wall()]),
         ('WALL_WINDOW', [wall(True, snowy)]),

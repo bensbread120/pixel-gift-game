@@ -38,19 +38,24 @@ PW, PH = 30, 24
 # little. shut: how many frames the mouth stays shut before it opens for one
 # (at the game's 2.5 frames a second the dog pants; the cat mews now and then).
 # scrub: palette colours painted over with fur (see scrub()).
+# steps: a walk put together from chosen frames, by direction: (animation,
+# frame, mirrored) per step. Walking towards the camera, PixelLab's dog
+# spread its ears like wings on two of its four steps (in both tries), so it
+# walks on the two good steps of the gentler one and their mirror images.
 # coat: each class's palette colours from light to dark, and its main one.
 KINDS = {
     # a white spaniel with orange-brown ears and patches
     'dog': {'folder': 'dog',
             'coat': {'coat': (['cream', 'sand', 'rose'], 'cream'),
                      'patch': (['gold', 'orange', 'red', 'plum'], 'orange')},
-            'mouth': {(15, 16): 'ink', (16, 16): 'ink', (15, 17): 'pink', (16, 17): 'pink'}, 'shut': 1,
-            'scrub': ['teal', 'deep_teal']},
+            'mouth': {(15, 19): 'ink', (15, 20): 'pink', (15, 21): 'pink'}, 'shut': 1,
+            'scrub': ['teal', 'deep_teal'],
+            'steps': {'south': [('walk_s', 1, False), ('walk_s', 2, False), ('walk_s', 1, True), ('walk_s', 2, True)]}},
     # a ginger tabby with a white chest and paws
     'cat': {'folder': 'cat',
             'coat': {'coat': (['gold', 'orange', 'red', 'plum'], 'orange'),
                      'patch': (['cream', 'sand', 'rose'], 'cream')},
-            'mouth': {(15, 19): 'ink', (16, 19): 'ink', (16, 20): 'pink'}, 'shut': 5},
+            'mouth': {(15, 16): 'ink', (16, 16): 'pink'}, 'shut': 5},
 }
 
 
@@ -91,10 +96,12 @@ def classify(img, kind):
             if not c[3] or c[:3] not in steps:
                 continue
             dark = 0
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                xx, yy = x + dx, y + dy
-                if 0 <= xx < W and 0 <= yy < H and p[xx, yy][3] and rc.hsv(p[xx, yy])[2] < 0.25:
-                    dark += 1
+            _, sat, v = rc.hsv(c)
+            if sat < 0.3 and v > 0.8:   # only a light pixel can be a glint
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < W and 0 <= yy < H and p[xx, yy][3] and rc.hsv(p[xx, yy])[2] < 0.25:
+                        dark += 1
             if dark < 3:
                 out[(x, y)] = steps[c[:3]][0]
     return out
@@ -199,6 +206,15 @@ def open_mouth(kind, seated):
     return out
 
 
+def walk_frames(kind, d):
+    """The walk in direction d: PixelLab's, or the steps chosen in KINDS."""
+    steps = KINDS[kind].get('steps', {}).get(d)
+    if not steps:
+        return frames(kind, 'walk', d)
+    return [frames(kind, anim, d)[i].transpose(Image.FLIP_LEFT_RIGHT) if flip else frames(kind, anim, d)[i]
+            for anim, i, flip in steps]
+
+
 def strip(imgs):
     out = Image.new('RGBA', (imgs[0].width * len(imgs), imgs[0].height), CLEAR)
     for i, im in enumerate(imgs):
@@ -213,7 +229,7 @@ def sprites(kind='dog', coat=None):
         img = scrub(img, kind)
         return pal.snap(rc.recolour(img, classify(img, kind), fns) if fns else img)
     out = {}
-    raw = {d: [paint(f) for f in frames(kind, 'walk', d)] for d in ('south', 'north', 'east')}
+    raw = {d: [paint(f) for f in walk_frames(kind, d)] for d in ('south', 'north', 'east')}
     walk = {d: place(fs) for d, fs in raw.items()}
     stand = {d: place_like(paint(standing(kind, d, fs[0].size)), fs) for d, fs in raw.items()}
     for d, name in (('south', 'down'), ('north', 'up'), ('east', 'right')):

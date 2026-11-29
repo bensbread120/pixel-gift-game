@@ -1030,7 +1030,7 @@ tree0 0 31
 tree0 1 31
 tree0 2 31
 duck 19 31
-possum 31 31
+critter 31 31
 picnic_mat 47 31
 basket 50 31
 tree2 60 31

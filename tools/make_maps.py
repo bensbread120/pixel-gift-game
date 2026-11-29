@@ -49,7 +49,7 @@ PROPS = [
     ('signpost', 'signpost', 1, 1, 'solid shadow 0.6'),
     ('lamppost', 'lamppost', 1, 1, 'solid shadow 0.55'),
     ('duck', 'duck', 1, 1, 'anim 0.7'),
-    ('possum', 'possum', 1, 1, 'solid anim 0.3 shadow 0.9'),
+    ('critter', 'critter', 1, 1, 'solid shadow 0.9'),   # the animal in the hedge
     ('tree0', 'tree0', 1, 1, 'solid shadow 1.1 scenery'),
     ('tree1', 'tree1', 1, 1, 'solid shadow 1.1 scenery'),
     ('tree2', 'tree2', 1, 1, 'solid shadow 1.1 scenery'),
@@ -63,7 +63,7 @@ PROP_CHARS = {
     'C': 'cottage_red', 'D': 'cottage_blue', 'G': 'cottage_green',
     'F': 'fountain', 'Y': 'bigtree', 'R': 'dragon', 'M': 'stall',
     'm': 'picnic_mat', 'k': 'basket', 'n': 'signpost', 'L': 'lamppost',
-    'd': 'duck', 'q': 'possum',
+    'd': 'duck', 'q': 'critter',
 }
 MARKER_CHARS = {
     '@': 'hero', '&': 'pet', 'b': 'partner',
@@ -226,12 +226,12 @@ def village():
     g.obj(37, 19, 'R')   # stop 3: the dragon (37..40, 19..20)
     g.obj(17, 29, 'd'); g.obj(20, 28, 'd'); g.obj(19, 31, 'd')  # stop 4: ducks
     g.obj(5, 29, 'M')    # stop 5: the bakery stall (5..7, 29..30)
-    g.obj(31, 31, 'q')   # stop 6: the possum, peeking from a hedge
+    g.obj(31, 31, 'q')   # stop 6: an animal in a gap in the hedge (a possum; a deer in the snow)
     g.obj(47, 31, 'm')   # stop 7: the picnic mat (47..49, 31..33)
     g.obj(48, 32, 'b')   # Partner, sitting in the middle of the mat
     g.obj(50, 31, 'k')   # picnic basket
 
-    # hedges around the possum, flowerbeds in the garden
+    # the hedge either side of it, flowerbeds in the garden
     for x in range(28, 36):
         if x != 31:
             g.ground(x, 31, 'h')
