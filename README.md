@@ -25,28 +25,28 @@ The touch buttons appear after the first touch and hide again when a key is pres
 
 One build of the game serves every gift. A gift is a folder of assets: the template's art recoloured, its memory cards, `gift.txt` with its names and words, and `story.txt`, the story with its names filled in. `tools/gift.py` makes that folder from an order and injects it into a copy of the web build.
 
-1. **The buyer fills in the order form** at `/order/` on the site (`web/order/index.html`). It sends nothing: it makes a block of text that they paste into an Etsy message. Photos (for the *With photos* package) come attached to the same message.
-2. **Import it.** Save the message text to a file, then:
+1. **The buyer pays on Etsy, then fills in the order form** at `/order/` on the site (`web/order/index.html`), with their Etsy order number and the order passphrase from the shop's Message to Buyers. They choose everything there (looks, pronouns, the pet, the theme, 3 to 6 memories with a landmark each), write their words and, with photos, add one per memory. The form encrypts it all in their browser and sends it to the site's order function, which keeps it in Cloudflare R2; until you lock it, they can come back and change it (see *The order form*).
+2. **Fetch it**, then check it's a real order:
    ```bash
-   tools/.venv/Scripts/python tools/gift.py import message.txt
+   tools/.venv/Scripts/python tools/gift.py fetch
    ```
-   This writes `orders/<date>-<name>/order.json`, with the gift's link and password, and warns about anything the game can't draw (emoji, accents) or that's too long. For photos, save them as `orders/<id>/photos/memory1.jpg`, `memory2.jpg`, … (one per memory). A crop per photo (`"crops": {"memory1": [0.1, 0.2, 0.9, 0.9]}`) zooms in on the people.
+   This brings every new or changed order here, decrypted, as `orders/<date>-<name>/order.json` (with the gift's link and password) and its photos, and warns about anything the game can't draw (emoji, accents) or that's too long. Match the Etsy order number to an order in Shop Manager (the passphrase keeps out strangers, not other buyers), then lock it so the buyer can't change it while you build: `gift.py lock <id>`. A changed order replaces `order.json` (the old one is kept as `order.json.bak`). A crop per photo (`"crops": {"memory1": [0.1, 0.2, 0.9, 0.9]}`) zooms in on the people. An order sent as text the old way (`tools/sample-order.txt`) still works: `gift.py import message.txt`.
 3. **Build it**, and again after any fix to `order.json`:
    ```bash
    tools/.venv/Scripts/python tools/gift.py build <id>
    ```
    The first build lays out the gift's village and keeps it in `orders/<id>/village.json`; later builds use it again, so fixing a typo never moves the map (see *The village*). Output in `orders/<id>/delivery/`: `<Title>.html` (the offline copy: one file that opens from disk, no password), `online.html` (the same, encrypted), `card.png` (a printable A6 card with a QR code that opens the game already unlocked) and `message.txt` (the Etsy delivery message).
 4. **Play it through** before delivering: `gift.py play <id> --auto` (autopilot), `--online` for the password page, `--desktop` for the native build.
-5. **Deploy**: `gift.py deploy` publishes every gift that's still within its two years, plus the order form, to Cloudflare Pages (see *Deploying*).
-6. **Deliver** on Etsy: send `message.txt` with the offline copy and the card attached. Then delete the buyer's photos (`orders/<id>/photos/`).
+5. **Deploy**: `gift.py deploy` publishes every gift that's still within its two years, the order form and the privacy note to Cloudflare Pages (see *Deploying*).
+6. **Deliver** through Etsy Messages (so Etsy has a record): send `message.txt` with the offline copy and the card attached. Then delete the buyer's photos (`orders/<id>/photos/`).
 
 `orders/` and `site/` hold buyers' names, words and photos, so they're never committed. Back them up somewhere private: the password and link of every live gift are in `orders/<id>/order.json`.
 
-**What a buyer can choose** is in `tools/looks.py`. For each person: a hairstyle (12, or bald), clothes (jumper, dress, hoodie, shirt, coat, Christmas jumper), extras (beard, glasses, beanie, Santa hat), and colours for skin (light, brown, deep), hair (8), top (10) and trousers (5). Every colour comes from the game's palette (see *The palette*), so a custom `#rrggbb` is mapped to the nearest choice, and names from before the palette still import (porcelain and medium become light, tan becomes brown, grey trousers become beige, a grey dog becomes turquoise). Any look works for either person, so nothing asks about gender. For the pet: dog or cat, and a coat. In `order.json` these are each person's `hairstyle`, `clothes`, `extras` (a list, or comma-separated), `skin`, `hair`, `outfit` (the top's colour) and `trousers`, and the pet's `kind` and `coat`. A person without `hairstyle` or `clothes` (orders from before v2) gets their role's old look: the player long wavy hair and a dress, the partner short hair and a jumper. **The order form doesn't offer the new choices yet** (only the colours), so for now add them to `order.json` by hand. Text limits (what fits on screen) are `LIMITS` in `tools/gift.py`, also mirrored in the form.
+**What a buyer can choose** is in `tools/looks.py`. For each person: a hairstyle (12, or bald), clothes (jumper, dress, hoodie, shirt, coat, Christmas jumper), extras (beard, glasses, beanie, Santa hat), and colours for skin (light, brown, deep), hair (8), top (10) and trousers (5). Every colour comes from the game's palette (see *The palette*), so a custom `#rrggbb` is mapped to the nearest choice, and names from before the palette still import (porcelain and medium become light, tan becomes brown, grey trousers become beige, a grey dog becomes turquoise). Any look works for either person, so nothing asks about gender. For the pet: dog or cat, and a coat. In `order.json` these are each person's `hairstyle`, `clothes`, `extras` (a list, or comma-separated), `skin`, `hair`, `outfit` (the top's colour) and `trousers`, and the pet's `kind` and `coat`. A person without `hairstyle` or `clothes` (orders from before v2) gets their role's old look: the player long wavy hair and a dress, the partner short hair and a jumper. The order form offers all of these, with a picture of each (see *The order form*). Text limits (what fits on screen) are `LIMITS` in `tools/gift.py`, also mirrored in the form.
 
 **Stops:** a gift has 3 to 6 memories, and the buyer picks a landmark for each from `content/landmarks/` (the fountain, the big old tree, the sleeping dragon, the duck pond, the bakery stall, the possum in the hedge; each at most once). In `order.json` that's `"stops"`, one landmark id per memory in walking order: `["stall", "ducks", "tree", "critter"]`. The limits are `STOPS` in `tools/landmarks.py`. An order without `stops` (from before they could be chosen) walks the classic six, as many as it has memories. The form's text gives them as `Memory 1 landmark: stall`. `"seed"` picks the village's layout (else it comes from the order's id); set another and rebuild for a different one.
 
-`order.json` can also say `"theme"`: `summer` (the default) or `winter`, the snowy Christmas village (see *Themes* below). Each theme has its own story (`THEME_STORY` in `gift.py`: `picnic.txt` for summer, `winter.txt` for winter); `"story": "picnic"` picks one by hand. The order form doesn't offer the theme yet either.
+`order.json` can also say `"theme"`: `summer` (the default) or `winter`, the snowy Christmas village (see *Themes* below). Each theme has its own story (`THEME_STORY` in `gift.py`: `picnic.txt` for summer, `winter.txt` for winter); `"story": "picnic"` picks one by hand.
 
 ## Project layout
 
@@ -66,7 +66,9 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
 - **`art-src/sprites/`** holds hand-edited sprites that replace the generated ones (see below); it's empty now. **`art-src/sprites-v1/`** keeps the hand-edited trees and fountain from the original anniversary art (16 px, but not in the palette), unused.
 - **`assets/gift.txt`**: the placeholder gift's names and words. Each order gets its own, written by `tools/gift.py`.
 - **`web/shell.html`** is the page wrapped around the web build. It also holds the password gate and writes a gift's assets into the game's filesystem.
-- **`web/order/index.html`** is the buyer's order form; **`web/site-index.html`** the site's front page.
+- **`web/order/`** is the buyer's order form: `index.html`, and `crypto.js`, which encrypts an order in the browser. **`web/privacy.html`** is the privacy note, **`web/site-index.html`** the site's front page.
+- **`functions/api/[[route]].js`** is the site's order function (a Cloudflare Pages Function): it keeps orders in R2 and hands them to `gift.py fetch`. **`wrangler.toml`** names the Pages project and its R2 bucket.
+- **`tools/order_site.py`** is the order form's side of the tools: its keys, its choices and pictures (written at deploy), opening orders.
 - **`tools/gift.py`** turns an order into a delivered gift (see *Making a gift*). `tools/looks.py` has the choices a buyer can make.
 
 ## Changing the story, art and maps
@@ -240,14 +242,30 @@ Build a gift into it first. `tools/sample-order.txt` is a made-up order (with an
 
 To try it on your phone, make sure the phone is on the same Wi-Fi and serve the delivery folder with `python -m http.server 8000 --bind 0.0.0.0`. Then open `http://<your-PC's-LAN-IP>:8000/<file>.html`. Windows may ask to let Python through the firewall. The password page needs https (or localhost) to unlock, so test it on the phone after deploying. If you want to test touch on desktop, Chrome DevTools' device toolbar (Ctrl+Shift+M) emulates it.
 
+## The order form
+
+The buyer pays on Etsy for a package (Basic, or With photos: the Etsy variations, since they change the price), then fills in the form at `/order/`. The listing and the shop's **Message to Buyers** (Shop Manager, Settings: it's on the buyer's receipt and confirmation email; digital items have their own, on their Downloads page) give the link, the **order passphrase** and a "fill in by" date. Only buyers see that message, so the passphrase keeps out anyone who just saw the listing; the Etsy order number ties the answers to an order.
+
+- **Its choices come from the game's own files.** `gift.py deploy` writes `order/options.js` and a picture of every hairstyle, outfit, extra, pet coat, landmark and theme (`order_site.write_options()`), from `looks.py`, `people.py`, `pets.py`, `content/landmarks/` and the themes, with `STOPS` and `LIMITS`. A new hairstyle or landmark appears on the form at the next deploy, with nothing in the form to edit.
+- **It saves as they go** (in their browser, photos included where there's room), so they can leave and come back.
+- **Photos are shrunk in the browser** to 1200 px before they're sent, which also drops the GPS position and camera details phones store in them.
+- **It encrypts everything before sending.** `crypto.js` makes a fresh AES-256-GCM key, encrypts the order with it, and wraps the key with the shop's RSA public key (RSA-OAEP, SHA-256). Cloudflare only ever stores that envelope; only the private key on your PC opens it (`order_site.decrypt()`).
+- **The order function** (`functions/api/[[route]].js`) checks the order number looks right, the passphrase matches, and the bot check passed (Cloudflare Turnstile, when set up), keeps one envelope per order number in R2 (a new one replaces it), and refuses changes once the order is locked. `POST /api/status` tells the form whether an order has been sent or locked. `gift.py fetch` and `lock` use its admin side, with the admin token.
+- **Secrets stay off the repo.** The private key and admin token are in `~/.pixel-gift/` (`gift.py keys` makes them; **back up the private key**: without it no order can be opened). The public key is `tools/order-key.pub.pem`, committed, since it's on the form for anyone to see. The passphrase, admin token and Turnstile secret are the site's secrets (below).
+- **Later:** the function could check each order number against the shop's Etsy orders itself (Etsy's API lets an app read its own shop's orders, scope `transactions_r`) and read the package from the order, so the passphrase could go. Etsy's API can't send messages, so delivery stays by hand.
+
+**Trying it locally:** make test keys somewhere else (`PIXEL_GIFT_KEYS=<folder>` makes every command use that folder instead of `~/.pixel-gift/`, including the public key), `gift.py deploy --dry-run` to build `site/`, put `ORDER_PASSPHRASE=...` and `ADMIN_TOKEN=...` in `.dev.vars` (not committed), then `npx wrangler pages dev site --port 8788` runs the site with the order function and a local R2. Fill in the form at `http://127.0.0.1:8788/order/`, then `gift.py fetch --url http://127.0.0.1:8788`. Delete the test order from `orders/` afterwards, or the next deploy publishes it.
+
 ## Deploying
 
-The site is static, on **Cloudflare Pages** (free plan), project and address in `tools/deploy.json`. `tools/gift.py deploy` builds `site/` and uploads it with `wrangler pages deploy`:
+The site is on **Cloudflare Pages** (free plan, which allows commercial use; Vercel's free plan doesn't), project and address in `tools/deploy.json`. `tools/gift.py deploy` builds `site/` and uploads it with `wrangler pages deploy`, from the repo, so the order function and `wrangler.toml`'s R2 binding go with it:
 
 | Path | What |
 |---|---|
 | `/` | a short front page (`web/site-index.html`) |
-| `/order/` | the order form |
+| `/order/` | the order form, with its choices and pictures |
+| `/privacy/` | the privacy note (`web/privacy.html`) |
+| `/api/...` | the order function |
 | `/g/<slug>/` | one gift, encrypted, for each order still within its two years |
 
 **How the password works:** there's no server code. Each gift's page holds its assets encrypted with AES-GCM, with a key made from the password (PBKDF2-SHA256, 300,000 rounds). The page asks for the password and decrypts in the browser, so Cloudflare only ever stores ciphertext, and the same file works on any static host. The slug is random (10 characters), so a gift can't be found without its link, and `robots.txt` and `X-Robots-Tag` keep gifts out of search engines. The QR code on the card carries the password after `#`, which browsers never send to the server, so scanning opens the game straight away. A correct password is remembered on that device.
@@ -256,7 +274,16 @@ The passwords are two words and a number, chosen to be easy to type on a phone. 
 
 **Every deploy is the whole site:** Pages replaces the previous deploy, so `deploy` always rebuilds `site/` from every order in `orders/`. Keep `orders/` (it's not in git). Gifts past their `online_until` date are left out at the next deploy.
 
-**First time:** `npx wrangler login`, then `npx wrangler pages project create <name> --production-branch main`, and put the name and its `https://<name>.pages.dev` address in `tools/deploy.json` before building any orders (the address goes into each card's QR code).
+**First time:**
+
+1. `npx wrangler login`, then `npx wrangler pages project create <name> --production-branch main`, and put the name and its `https://<name>.pages.dev` address in `tools/deploy.json` (and the name in `wrangler.toml`) before building any orders (the address goes into each card's QR code).
+2. The order store: switch R2 on first (dashboard, Storage & databases, R2, Overview: a checkout for the R2 subscription, free within its allowance; it has no hard spending cap), then `npx wrangler r2 bucket create pixel-gift-orders` (the name in `wrangler.toml`).
+   **On your own domain** (a subdomain, e.g. `gifts.example.com`, while the domain's main site stays where it is): after a first deploy, add the subdomain under the Pages project's *Custom domains* first, then add a CNAME record `gifts` pointing at `<name>.pages.dev` wherever the domain's DNS is managed (for a domain on Vercel's nameservers, Vercel's Domains page, or `vercel dns add example.com gifts CNAME <name>.pages.dev`). When Pages shows it as Active, put `https://gifts.example.com` in `tools/deploy.json` before building real orders, and add it to the Turnstile widget's hostnames.
+3. The order keys: `gift.py keys`. Back up `~/.pixel-gift/order-key.pem`, commit `tools/order-key.pub.pem`.
+4. The bot check: add a Turnstile widget for the site's address in the Cloudflare dashboard, and put its site key in `tools/deploy.json` as `"turnstile_site_key"`.
+5. The site's secrets: `npx wrangler pages secret put ORDER_PASSPHRASE --project-name <name>` (the passphrase `keys` suggested, or your own), the same for `ADMIN_TOKEN` (from `~/.pixel-gift/admin-token.txt`) and `TURNSTILE_SECRET`.
+6. Fill in the gaps in `web/privacy.html` (`deploy` warns while any are left), then `gift.py deploy`.
+7. On Etsy: the shop's Message to Buyers (and the one for digital items) with the form's link, the passphrase and a "fill in by" date.
 
 ## Notes for adding content
 

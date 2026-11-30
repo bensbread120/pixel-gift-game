@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy note</title>
+  <!--
+    The privacy note for the order form and the gifts (at /privacy/). A draft:
+    fill in the [to fill in: ...] parts before going live (tools/gift.py deploy
+    warns while any are left), and have it checked; it isn't legal advice.
+    Keep it true to what the site does: see tools/order_site.py and the README.
+  -->
+  <style>
+    :root { --paper: #fff8ec; --card: #ffffff; --ink: #2b1d2a; --muted: #6f6170; --line: #e6d9cc; --accent: #d4507a; }
+    @media (prefers-color-scheme: dark) {
+      :root { --paper: #141419; --card: #1e1e26; --ink: #eeeaf0; --muted: #a49cab; --line: #33313d; --accent: #e86a8e; }
+    }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 680px; margin: 0 auto; padding: 32px 16px 64px; }
+    h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+    h2 { font-size: 19px; margin: 28px 0 6px; }
+    p, li { margin: 0 0 10px; }
+    .lede { color: var(--muted); }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacy note</h1>
+  <p class="lede">Last updated 2026-11-30. This explains what happens to the details you give me when you order a gift game.</p>
+
+  <h2>Who I am</h2>
+  <p>I'm Benjamin Hatfield, and I sell gift games through my Etsy shop, BenHGameDev, from Australia. I decide how your details are used, and I'm the person to contact about them: message me on Etsy, or email benhgamedev@gmail.com.</p>
+
+  <h2>What I collect, and why</h2>
+  <ul>
+    <li><b>What you put in the order form:</b> your Etsy order number, names, pronouns and looks for the people and the pet, your memories, the message, and any photos you add.</li>
+    <li><b>Why:</b> only to make your gift and deliver it to you. Using them for that is part of the order you placed.</li>
+    <li>I don't use your details for marketing, and I don't sell or share them, except with the services the site runs on (below).</li>
+    <li>Your Etsy purchase itself (payment, your Etsy account, messages on Etsy) is handled by Etsy under <a href="https://www.etsy.com/legal/privacy" target="_blank" rel="noopener">Etsy's privacy policy</a>.</li>
+  </ul>
+
+  <h2>Photos of other people</h2>
+  <p>A gift is usually about someone else too. Only add photos you're allowed to share, of people who'd be happy to be in the game. Photos are made small on your device before they're sent, which also removes any location the camera saved in them.</p>
+
+  <h2>Where it's kept</h2>
+  <ul>
+    <li><b>Your order:</b> the form encrypts everything on your device before sending it. It's stored by Cloudflare (who host this site) in that encrypted form, and only I can open it, on my own computer.</li>
+    <li><b>Your gift:</b> the game is online at a private link with a password, also stored encrypted by Cloudflare, so only someone with the password can play it. You also get a copy to keep.</li>
+    <li><b>The "not a robot" check</b> on the form is Cloudflare Turnstile, which looks at your browser to tell people from bots (<a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener">its privacy policy</a>).</li>
+    <li><b>On your device:</b> the form saves your answers in your browser while you fill it in, and a gift remembers its password once it's been typed. Nothing is used to track you, and there are no adverts or analytics.</li>
+  </ul>
+
+  <h2>How long I keep it</h2>
+  <ul>
+    <li><b>Photos:</b> deleted once your gift is delivered (the game keeps its own small pixel-art versions).</li>
+    <li><b>Your order and your gift:</b> kept while the gift is online, two years from your order, so it keeps working and can be fixed if you need. Then the online copy and my copy of the order are deleted. The copy you keep is yours.</li>
+  </ul>
+
+  <h2>Your rights</h2>
+  <p>You can ask me for a copy of the details I hold about you, to correct them, or to delete them (deleting takes your gift offline). Message me on Etsy or email benhgamedev@gmail.com, and I'll reply within a month. If you're in the UK or the EU, you can also complain to your data protection authority.</p>
+</main>
+</body>
+</html>

@@ -4,221 +4,407 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Your gift game: order form</title>
+  <title>Your gift game: the details</title>
   <!--
-    The order form for a gift game. It sends nothing anywhere: it turns the
-    answers into a block of text that the buyer pastes into an Etsy message,
-    and tools/gift.py import reads that block. Keep the colour options in step
-    with tools/looks.py and the length limits with LIMITS in tools/gift.py.
+    The order form (v2). The buyer fills it in after ordering on Etsy, with their
+    Etsy order number and the passphrase from the shop's Message to Buyers. It
+    encrypts their answers and photos in this browser (crypto.js) with the shop's
+    public key and sends them to the order function (functions/api/[[route]].js).
+    Every choice comes from options.js, which tools/gift.py deploy writes from
+    the game's own files, so nothing here needs editing when a hairstyle or a
+    landmark is added. Answers are saved in this browser as the buyer goes.
   -->
   <style>
     :root {
       --paper: #fff8ec; --card: #ffffff; --ink: #2b1d2a; --muted: #6f6170;
-      --line: #e6d9cc; --accent: #d4507a; --accent-ink: #ffffff; --warn: #a3501b;
+      --line: #e6d9cc; --accent: #d4507a; --accent-ink: #ffffff; --warn: #a3501b; --ok: #3d7a3a;
+      --tile: #f3ead9;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --paper: #141419; --card: #1e1e26; --ink: #eeeaf0; --muted: #a49cab;
-        --line: #33313d; --accent: #e86a8e; --accent-ink: #141419; --warn: #f0b27a;
+        --line: #33313d; --accent: #e86a8e; --accent-ink: #141419; --warn: #f0b27a; --ok: #8fd18a;
+        --tile: #2a2833;
       }
     }
     * { box-sizing: border-box; }
     body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
-    main { max-width: 680px; margin: 0 auto; padding: 32px 16px 64px; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
     h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
     h2 { font-size: 19px; margin: 0 0 4px; }
+    h3 { font-size: 15px; margin: 18px 0 6px; }
     p { margin: 0 0 12px; }
+    a { color: var(--accent); }
     .lede { color: var(--muted); margin-bottom: 24px; }
     section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-    section > .hint { color: var(--muted); font-size: 14px; margin-bottom: 16px; }
-    label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 6px; }
+    section > .hint { color: var(--muted); font-size: 14px; margin-bottom: 8px; }
+    label.field { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 6px; }
     .field-hint { font-weight: 400; color: var(--muted); }
-    input[type=text], textarea {
+    input[type=text], input[type=password], textarea, select {
       width: 100%; font: inherit; color: var(--ink); background: var(--paper);
       border: 1.5px solid var(--line); border-radius: 8px; padding: 10px 12px;
     }
     textarea { min-height: 220px; resize: vertical; }
-    input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
     .count { font-size: 12px; color: var(--muted); text-align: right; margin-top: 2px; min-height: 1.2em; }
     .count.over, .count.odd { color: var(--warn); }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-    @media (max-width: 520px) { .row { grid-template-columns: 1fr; } }
-    .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
-    .swatches label { margin: 0; font-weight: 400; }
-    .swatches input { position: absolute; opacity: 0; pointer-events: none; }
-    .swatches span {
+    @media (max-width: 560px) { .row { grid-template-columns: 1fr; } }
+
+    /* choices: a radio or checkbox inside a label, drawn as a chip or a picture tile */
+    .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+    .choices label { position: relative; cursor: pointer; }
+    .choices input { position: absolute; opacity: 0; pointer-events: none; }
+    .choices span {
       display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px;
-      border: 1.5px solid var(--line); border-radius: 999px; font-size: 14px; cursor: pointer;
+      border: 1.5px solid var(--line); border-radius: 999px; font-size: 14px; background: var(--card);
     }
-    .swatches i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.25); display: inline-block; }
-    .swatches input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-    .swatches input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
-    .packages { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    @media (max-width: 520px) { .packages { grid-template-columns: 1fr; } }
-    .packages label { margin: 0; font-weight: 400; }
-    .packages input { position: absolute; opacity: 0; pointer-events: none; }
-    .packages span { display: block; border: 1.5px solid var(--line); border-radius: 10px; padding: 12px; cursor: pointer; height: 100%; }
-    .packages b { display: block; }
-    .packages input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-    .memory { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 14px; }
-    .memory:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+    .choices i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.25); display: inline-block; }
+    .choices input:checked + span { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .choices input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .choices.tiles span { flex-direction: column; gap: 4px; padding: 8px 6px 6px; border-radius: 10px; width: 92px; background: var(--tile); }
+    .choices.tiles img { image-rendering: pixelated; height: 72px; width: auto; max-width: 80px; object-fit: contain; }
+    .choices.tiles.small span { width: 76px; }
+    .choices.tiles.small img { height: 48px; }
+    .choices.tiles em { font-style: normal; font-size: 13px; text-align: center; line-height: 1.2; }
+    .choices.cards span { display: flex; flex-direction: row; align-items: center; gap: 12px; border-radius: 10px; padding: 10px 14px; width: 100%; }
+    .choices.cards label { flex: 1 1 260px; }
+    .choices.cards img { image-rendering: pixelated; height: 56px; }
+    .choices.cards span span { display: block; border: 0; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+    .choices.cards b { display: block; }
+    .choices.cards small { color: var(--muted); }
+
+    .memory { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 16px; }
+    .memory:first-of-type { border-top: 0; margin-top: 4px; padding-top: 0; }
+    .memory h3 { margin-top: 4px; }
+    .landmark { display: flex; gap: 12px; align-items: center; }
+    .landmark img { image-rendering: pixelated; height: 56px; width: 56px; object-fit: contain; background: var(--tile); border-radius: 8px; padding: 4px; }
+    .photo { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+    .photo img { width: 96px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+    .photo .none { width: 96px; height: 72px; border-radius: 6px; border: 1.5px dashed var(--line); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+
     button {
       font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 12px 18px;
       background: var(--accent); color: var(--accent-ink); cursor: pointer;
     }
-    button.secondary { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); }
-    #result textarea { min-height: 260px; font: 13px/1.45 ui-monospace, Consolas, monospace; }
+    button.secondary { background: transparent; color: var(--accent); border: 1.5px solid var(--accent); padding: 8px 12px; font-size: 14px; }
+    button[disabled] { opacity: 0.6; cursor: progress; }
     .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
-    #problems { color: var(--warn); font-size: 14px; }
-    #problems ul { margin: 8px 0 0; padding-left: 20px; }
-    ol.steps { padding-left: 20px; margin: 0; }
-    ol.steps li { margin-bottom: 6px; }
+    .note { font-size: 14px; color: var(--muted); }
+    .problems { color: var(--warn); font-size: 14px; }
+    .problems ul { margin: 8px 0 0; padding-left: 20px; }
+    .good { color: var(--ok); font-weight: 600; }
+    .check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 12px 0; }
+    .check input { margin-top: 4px; }
+    #status { font-size: 14px; margin-top: 8px; min-height: 1.4em; }
   </style>
 </head>
 <body>
 <main>
   <h1>Your gift game</h1>
-  <p class="lede">Fill this in after you order. Nothing is sent from this page: at the end it makes a block of text for you to paste into an Etsy message to me. Your answers are saved in this browser as you go, so you can come back to finish.</p>
+  <p class="lede">Thanks for your order! Fill this in to tell me who's in the game and what it says. Your answers are saved in this browser as you go, and once you've sent them you can come back and change them until I start making your game.</p>
 
-  <form id="form" autocomplete="off">
+  <form id="form" autocomplete="off" novalidate>
     <section>
-      <h2>Package</h2>
-      <p class="hint">The one you bought on Etsy.</p>
-      <div class="packages">
-        <label><input type="radio" name="package" value="Basic" checked><span><b>Basic</b>Drawn picture cards for the six memories.</span></label>
-        <label><input type="radio" name="package" value="With photos"><span><b>With photos</b>Six of your photos, turned into pixel art. Attach them to your Etsy message.</span></label>
+      <h2>Your Etsy order</h2>
+      <p class="hint">Both are in the message Etsy showed you after you ordered (also in your order confirmation email).</p>
+      <div class="row">
+        <div>
+          <label class="field" for="etsy_order">Etsy order number</label>
+          <input type="text" id="etsy_order" name="etsy_order" inputmode="numeric" maxlength="15" placeholder="e.g. 3141592653">
+        </div>
+        <div>
+          <label class="field" for="passphrase">Order passphrase</label>
+          <input type="text" id="passphrase" name="passphrase" maxlength="60" autocapitalize="off" spellcheck="false">
+        </div>
       </div>
-      <label for="etsy_order">Etsy order number <span class="field-hint">(optional)</span></label>
-      <input type="text" id="etsy_order" name="etsy_order" inputmode="numeric" maxlength="20">
+      <div id="status" aria-live="polite"></div>
+      <h3>Package</h3>
+      <p class="hint">The one you bought.</p>
+      <div class="choices cards" id="packages"></div>
+      <h3>Where it happens</h3>
+      <div class="choices cards" id="themes"></div>
     </section>
 
-    <section>
-      <h2>The player</h2>
-      <p class="hint">The person the gift is for. A dog wakes them up and leads them through a village full of your memories. Their character has long hair and a dress.</p>
-      <label for="hero_name">Their name</label>
-      <input type="text" id="hero_name" name="hero_name" data-limit="12" required>
-      <div class="count"></div>
-      <label>Skin</label><div class="swatches" data-name="hero_skin" data-kind="skin" data-default="light"></div>
-      <label>Hair</label><div class="swatches" data-name="hero_hair" data-kind="hair" data-default="ginger"></div>
-      <label>Dress</label><div class="swatches" data-name="hero_outfit" data-kind="outfit" data-default="pink"></div>
-    </section>
+    <section id="hero"></section>
+    <section id="partner"></section>
 
     <section>
-      <h2>You</h2>
-      <p class="hint">You're waiting at the end of the game with a picnic. Your character has short hair, a jumper and trousers.</p>
-      <label for="partner_name">Your name</label>
-      <input type="text" id="partner_name" name="partner_name" data-limit="12" required>
-      <div class="count"></div>
-      <label>Skin</label><div class="swatches" data-name="partner_skin" data-kind="skin" data-default="light"></div>
-      <label>Hair</label><div class="swatches" data-name="partner_hair" data-kind="hair" data-default="light brown"></div>
-      <label>Jumper</label><div class="swatches" data-name="partner_outfit" data-kind="outfit" data-default="blue"></div>
-      <label>Trousers</label><div class="swatches" data-name="partner_trousers" data-kind="trousers" data-default="navy"></div>
-    </section>
-
-    <section>
-      <h2>The dog</h2>
-      <p class="hint">Your dog, a dog you used to have, or the dog you've always wanted. It does most of the talking.</p>
-      <label for="pet_name">Dog's name</label>
-      <input type="text" id="pet_name" name="pet_name" data-limit="12" required>
-      <div class="count"></div>
-      <label>Coat</label><div class="swatches" data-name="pet_coat" data-kind="coat" data-default="white and orange"></div>
+      <h2>The pet</h2>
+      <p class="hint">Your pet, one you used to have, or the one you've always wanted. It wakes the player up, leads the way, and does most of the talking.</p>
+      <h3>Which animal</h3>
+      <div class="choices tiles" id="pet_kind"></div>
+      <div class="row">
+        <div>
+          <label class="field" for="pet_name">Its name</label>
+          <input type="text" id="pet_name" name="pet_name" data-limit="name">
+          <div class="count"></div>
+        </div>
+        <div>
+          <label class="field" for="pet_pronouns">It's a...</label>
+          <select id="pet_pronouns" name="pet_pronouns"></select>
+        </div>
+      </div>
+      <h3>Coat</h3>
+      <div class="choices tiles small" id="pet_coat"></div>
     </section>
 
     <section>
       <h2>Title and dedication</h2>
-      <p class="hint">Shown on the title screen.</p>
-      <label for="title">Title <span class="field-hint">e.g. "Our Little Adventure"</span></label>
-      <input type="text" id="title" name="title" data-limit="24" required>
+      <p class="hint">Shown on the title screen, and the last words at the very end.</p>
+      <label class="field" for="title">Title <span class="field-hint">e.g. "Our Little Adventure"</span></label>
+      <input type="text" id="title" name="title" data-limit="title">
       <div class="count"></div>
-      <label for="dedication">Dedication <span class="field-hint">e.g. "For Jo, with love. Sam"</span></label>
-      <input type="text" id="dedication" name="dedication" data-limit="60" required>
+      <label class="field" for="dedication">Dedication <span class="field-hint">e.g. "For Jo, with love. Sam"</span></label>
+      <input type="text" id="dedication" name="dedication" data-limit="dedication">
       <div class="count"></div>
-      <label for="final_line">Last words, shown big at the very end <span class="field-hint">e.g. "Merry Christmas"</span></label>
-      <input type="text" id="final_line" name="final_line" data-limit="20" required>
+      <label class="field" for="final_line">Last words, shown big at the end <span class="field-hint">e.g. "Merry Christmas"</span></label>
+      <input type="text" id="final_line" name="final_line" data-limit="final_line">
       <div class="count"></div>
     </section>
 
-    <section id="memories">
-      <h2>Six memories</h2>
-      <p class="hint">The dog stops six times on the way, and each stop shows one of these as a picture card with a short title and caption. In order, oldest first works well.</p>
+    <section>
+      <h2>Your memories</h2>
+      <p class="hint">On the walk, the pet stops at a landmark for each memory, and a picture card shows it with a short title and caption. Pick a landmark that suits each one (the bakery for where you met, the duck pond for a lakeside date...). In order, oldest first, works well.</p>
+      <label class="field" for="count">How many memories</label>
+      <select id="count" name="count"></select>
+      <div id="memories"></div>
     </section>
 
     <section>
       <h2>Your message</h2>
       <p class="hint">The heart of the gift. After the picnic, the player reads this page by page. A few short paragraphs work best.</p>
-      <label for="message">Message</label>
-      <textarea id="message" name="message" data-limit="2500" required></textarea>
+      <label class="field" for="message">Message</label>
+      <textarea id="message" name="message" data-limit="message"></textarea>
       <div class="count"></div>
     </section>
 
-    <section id="result">
+    <section>
       <h2>Send it to me</h2>
-      <ol class="steps">
-        <li>Press <b>Make my order text</b>, then <b>Copy</b>.</li>
-        <li>On Etsy, open your purchase and choose <b>Message seller</b> (or reply to my message).</li>
-        <li>Paste the text and send it. For the photos package, attach your six photos to the same message, in memory order.</li>
-      </ol>
+      <label class="check"><input type="checkbox" id="consent" name="consent">
+        <span>I've read the <a href="/privacy/" target="_blank">privacy note</a>, and I'm happy for these details (and any photos) to be used to make this gift. If I've added photos of other people, they're fine with it.</span></label>
+      <div id="turnstile"></div>
       <div class="actions">
-        <button type="button" id="make">Make my order text</button>
+        <button type="button" id="send">Send my details</button>
+        <span class="note">Your answers are encrypted on this device before they're sent, so only I can read them.</span>
       </div>
-      <div id="problems" role="alert"></div>
-      <div id="output" hidden>
-        <label for="text">Your order text</label>
-        <textarea id="text" readonly></textarea>
-        <div class="actions">
-          <button type="button" id="copy">Copy</button>
-          <span id="copied" class="field-hint" aria-live="polite"></span>
-        </div>
-      </div>
+      <div class="problems" id="problems" role="alert"></div>
     </section>
   </form>
 </main>
 
+<script src="options.js"></script>
+<script src="crypto.js"></script>
 <script>
-  // Keep in step with tools/looks.py. Every colour is from the game's palette
-  // (art-src/palette.png); each swatch is the choice's main colour.
-  var LOOKS = {
-    skin: { 'light': 'd1b48c', 'brown': '9c656c', 'deep': '7d4a40' },
-    hair: { 'blonde': 'f2b63d', 'ginger': 'd46e33', 'light brown': '9c656c', 'dark brown': '57253b', 'black': '2f2b5c', 'grey': 'fff4e0', 'pink': 'e34262', 'blue': '457cd6' },
-    outfit: { 'pink': 'e34262', 'red': '94353d', 'orange': 'd46e33', 'yellow': 'f2b63d', 'green': '6d8c32', 'teal': '449489', 'blue': '457cd6', 'purple': '4b3b9c', 'black': '2f2b5c', 'white': 'fff4e0' },
-    trousers: { 'navy': '2f2b5c', 'denim': '457cd6', 'beige': 'd1b48c', 'brown': '57253b', 'black': '2c1b2e' },
-    coat: { 'white and orange': ['fff4e0', 'd46e33'], 'white and brown': ['fff4e0', '57253b'], 'white and black': ['fff4e0', '2f2b5c'],
-            'golden': ['f2b63d', 'd46e33'], 'cream': ['fff4e0', 'd1b48c'], 'chocolate': ['57253b', '57253b'], 'black': ['2f2b5c', '2f2b5c'], 'turquoise': ['8fcccb', '8fcccb'] },
-  };
-  var STORE = 'gift-order-draft';
+(function () {
+  var O = window.ORDER_OPTIONS;
+  var STORE = 'gift-order-v2';
   var form = document.getElementById('form');
+  var photos = {};   // memoryN -> data URL (JPEG, shrunk in the browser)
+  var restoring = false;
 
-  // colour pickers
-  document.querySelectorAll('.swatches').forEach(function (box) {
-    var table = LOOKS[box.dataset.kind];
-    Object.keys(table).forEach(function (name) {
-      var c = table[name];
-      var bg = Array.isArray(c) ? 'linear-gradient(135deg, #' + c[0] + ' 50%, #' + c[1] + ' 50%)' : '#' + c;
-      var label = document.createElement('label');
-      label.innerHTML = '<input type="radio"><span><i></i></span>';
-      var input = label.querySelector('input');
-      input.name = box.dataset.name;
-      input.value = name;
-      input.checked = name === box.dataset.default;
-      label.querySelector('i').style.background = bg;
-      label.querySelector('span').appendChild(document.createTextNode(name));
-      box.appendChild(label);
+  function el(tag, attrs, html) {
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (html != null) e.innerHTML = html;
+    return e;
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  // a radio (or checkbox) choice, as a chip with a colour dot, a picture tile, or a card
+  function choice(type, name, value, inner) {
+    var l = el('label');
+    l.innerHTML = '<input type="' + type + '" name="' + esc(name) + '" value="' + esc(value) + '"><span>' + inner + '</span>';
+    return l;
+  }
+  function swatch(colour) {
+    var bg = Array.isArray(colour) ? 'linear-gradient(135deg, #' + colour[0] + ' 50%, #' + colour[1] + ' 50%)' : '#' + colour;
+    return '<i style="background:' + bg + '"></i>';
+  }
+  function tile(src, text) { return '<img src="' + esc(src) + '" alt=""><em>' + esc(text) + '</em>'; }
+  function check(name, value) {
+    var r = form.querySelector('input[name="' + name + '"][value="' + CSS.escape(value) + '"]');
+    if (r) r.checked = true;
+  }
+  function value(name) {
+    var r = form.querySelector('input[name="' + name + '"]:checked');
+    return r ? r.value : '';
+  }
+
+  // --- your order ------------------------------------------------------------
+  O.packages.forEach(function (p) {
+    document.getElementById('packages').appendChild(choice('radio', 'package', p.id, '<span><b>' + esc(p.label) + '</b><small>' + esc(p.about) + '</small></span>'));
+  });
+  O.themes.forEach(function (t) {
+    document.getElementById('themes').appendChild(choice('radio', 'theme', t.id, '<img src="' + esc(t.img) + '" alt=""><span><b>' + esc(t.label) + '</b></span>'));
+  });
+  check('package', O.packages[0].id);
+  check('theme', O.themes[0].id);
+
+  // --- the two people --------------------------------------------------------
+  var PEOPLE = {
+    hero: ['The player', 'The person the gift is for. Their pet wakes them up and leads them through a village full of your memories.', 'Their name'],
+    partner: ['You', "You're waiting at the end of the walk with a picnic.", 'Your name'],
+  };
+  Object.keys(PEOPLE).forEach(function (role) {
+    var s = document.getElementById(role), t = PEOPLE[role];
+    s.innerHTML =
+      '<h2>' + t[0] + '</h2><p class="hint">' + t[1] + '</p>' +
+      '<div class="row"><div><label class="field" for="' + role + '_name">' + t[2] + '</label>' +
+      '<input type="text" id="' + role + '_name" name="' + role + '_name" data-limit="name"><div class="count"></div></div>' +
+      '<div><label class="field" for="' + role + '_pronouns">Pronouns <span class="field-hint">(how the story talks about them)</span></label>' +
+      '<select id="' + role + '_pronouns" name="' + role + '_pronouns"></select></div></div>' +
+      '<h3>Hairstyle</h3><div class="choices tiles" data-group="' + role + '_hairstyle"></div>' +
+      '<h3>Hair colour</h3><div class="choices" data-group="' + role + '_hair"></div>' +
+      '<h3>Skin</h3><div class="choices" data-group="' + role + '_skin"></div>' +
+      '<h3>Clothes</h3><div class="choices tiles" data-group="' + role + '_clothes"></div>' +
+      '<h3>Top colour</h3><div class="choices" data-group="' + role + '_outfit"></div>' +
+      '<h3>Trousers <span class="field-hint">(or tights)</span></h3><div class="choices" data-group="' + role + '_trousers"></div>' +
+      '<h3>Extras <span class="field-hint">(any you like)</span></h3><div class="choices tiles" data-group="' + role + '_extras"></div>';
+    var g = function (k) { return s.querySelector('[data-group="' + role + '_' + k + '"]'); };
+    O.hairstyles.forEach(function (h) { g('hairstyle').appendChild(choice('radio', role + '_hairstyle', h.id, tile(h.img, h.id))); });
+    O.clothes.forEach(function (c) { g('clothes').appendChild(choice('radio', role + '_clothes', c.id, tile(c.img, c.id))); });
+    O.extras.forEach(function (x) { g('extras').appendChild(choice('checkbox', role + '_extras', x.id, tile(x.img, x.id))); });
+    ['hair', 'skin', 'outfit', 'trousers'].forEach(function (k) {
+      var table = O.colours[k === 'outfit' ? 'outfit' : k];
+      Object.keys(table).forEach(function (name) { g(k).appendChild(choice('radio', role + '_' + k, name, swatch(table[name]) + esc(name))); });
+    });
+    var d = O.defaults[role];
+    check(role + '_hairstyle', d.hairstyle); check(role + '_clothes', d.clothes);
+    check(role + '_hair', d.hair); check(role + '_skin', d.skin); check(role + '_outfit', d.outfit); check(role + '_trousers', d.trousers);
+  });
+  // one hat at a time
+  form.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t.name || !/_extras$/.test(t.name) || !t.checked) return;
+    var hat = O.extras.filter(function (x) { return x.id === t.value; })[0];
+    if (!hat || !hat.hat) return;
+    form.querySelectorAll('input[name="' + t.name + '"]').forEach(function (o) {
+      var x = O.extras.filter(function (y) { return y.id === o.value; })[0];
+      if (o !== t && x && x.hat) o.checked = false;
+    });
+  });
+  ['hero_pronouns', 'partner_pronouns', 'pet_pronouns'].forEach(function (id) {
+    var sel = document.getElementById(id);
+    O.pronouns.forEach(function (p) {
+      var label = id === 'pet_pronouns' ? { she: 'girl (she / her)', he: 'boy (he / him)', they: 'they / them', name: 'just its name' }[p.id] || p.label : p.label;
+      sel.appendChild(el('option', { value: p.id }, esc(label)));
     });
   });
 
-  // six memories
-  var memories = document.getElementById('memories');
-  for (var i = 1; i <= 6; i++) {
-    var div = document.createElement('div');
-    div.className = 'memory';
-    div.innerHTML =
-      '<label for="m' + i + 't">Memory ' + i + ': title <span class="field-hint">e.g. "First date"</span></label>' +
-      '<input type="text" id="m' + i + 't" name="m' + i + 't" data-limit="20" required><div class="count"></div>' +
-      '<label for="m' + i + 'c">Caption <span class="field-hint">a sentence or two</span></label>' +
-      '<input type="text" id="m' + i + 'c" name="m' + i + 'c" data-limit="100" required><div class="count"></div>';
-    memories.appendChild(div);
+  // --- the pet ---------------------------------------------------------------
+  var kinds = Object.keys(O.pets);
+  kinds.forEach(function (k) {
+    var first = O.pets[k][Object.keys(O.pets[k])[0]];
+    document.getElementById('pet_kind').appendChild(choice('radio', 'pet_kind', k, tile(first.img, k)));
+  });
+  check('pet_kind', kinds[0]);
+  function coats() {
+    var box = document.getElementById('pet_coat'), kind = value('pet_kind'), was = value('pet_coat');
+    box.innerHTML = '';
+    Object.keys(O.pets[kind]).forEach(function (name) { box.appendChild(choice('radio', 'pet_coat', name, tile(O.pets[kind][name].img, name))); });
+    check('pet_coat', O.pets[kind][was] ? was : Object.keys(O.pets[kind])[0]);
+  }
+  coats();
+
+  // --- memories --------------------------------------------------------------
+  var countSel = document.getElementById('count');
+  for (var n = O.stops.min; n <= O.stops.max; n++) countSel.appendChild(el('option', { value: n }, String(n)));
+  countSel.value = String(O.stops.max);
+
+  function landmarkFor(id) { return O.landmarks.filter(function (l) { return l.id === id; })[0]; }
+
+  function memories() {
+    var box = document.getElementById('memories'), count = +countSel.value, theme = value('theme') || O.themes[0].id;
+    var keep = {};
+    box.querySelectorAll('input, select').forEach(function (i) { keep[i.name] = i.value; });
+    box.innerHTML = '';
+    for (var i = 1; i <= count; i++) {
+      var div = el('div', { class: 'memory' });
+      div.innerHTML =
+        '<h3>Memory ' + i + '</h3>' +
+        '<label class="field" for="m' + i + 'l">Landmark</label>' +
+        '<div class="landmark"><img id="m' + i + 'img" alt=""><select id="m' + i + 'l" name="m' + i + 'l"></select></div>' +
+        '<label class="field" for="m' + i + 't">Title <span class="field-hint">e.g. "First date"</span></label>' +
+        '<input type="text" id="m' + i + 't" name="m' + i + 't" data-limit="memory_title"><div class="count"></div>' +
+        '<label class="field" for="m' + i + 'c">Caption <span class="field-hint">a sentence or two</span></label>' +
+        '<input type="text" id="m' + i + 'c" name="m' + i + 'c" data-limit="memory_caption"><div class="count"></div>' +
+        '<div class="photo" data-photo="' + i + '"></div>';
+      box.appendChild(div);
+      var sel = div.querySelector('select');
+      O.landmarks.forEach(function (l) { sel.appendChild(el('option', { value: l.id }, esc(l.label[theme] || l.id))); });
+      sel.value = keep['m' + i + 'l'] || (O.landmarks[i - 1] || O.landmarks[0]).id;
+      div.querySelector('#m' + i + 't').value = keep['m' + i + 't'] || '';
+      div.querySelector('#m' + i + 'c').value = keep['m' + i + 'c'] || '';
+    }
+    box.querySelectorAll('[data-limit]').forEach(watchCount);
+    landmarks();
+    photoBoxes();
   }
 
+  // landmark pictures for the theme, and no landmark twice (unless allowed)
+  function landmarks() {
+    var theme = value('theme') || O.themes[0].id, count = +countSel.value, used = {};
+    for (var i = 1; i <= count; i++) used[document.getElementById('m' + i + 'l').value] = i;
+    for (var j = 1; j <= count; j++) {
+      var sel = document.getElementById('m' + j + 'l'), l = landmarkFor(sel.value);
+      document.getElementById('m' + j + 'img').src = l.img[theme];
+      Array.prototype.forEach.call(sel.options, function (o) {
+        var lm = landmarkFor(o.value);
+        o.textContent = lm.label[theme] || lm.id;
+        o.disabled = !O.stops.repeats && used[o.value] && used[o.value] !== j;
+      });
+    }
+  }
+
+  // --- photos (the "with photos" package): shrunk here, which also drops the
+  // location data phones store in them
+  function photoBoxes() {
+    var on = value('package') === 'photos';
+    document.querySelectorAll('[data-photo]').forEach(function (box) {
+      var i = box.dataset.photo, key = 'memory' + i;
+      box.hidden = !on;
+      box.innerHTML = (photos[key] ? '<img src="' + photos[key] + '" alt="">' : '<div class="none">no photo</div>') +
+        '<div><input type="file" accept="image/*" id="p' + i + '" hidden><button type="button" class="secondary" data-pick="' + i + '">' +
+        (photos[key] ? 'Change photo' : 'Add a photo') + '</button>' +
+        (photos[key] ? ' <button type="button" class="secondary" data-drop="' + i + '">Remove</button>' : '') + '</div>';
+    });
+  }
+  document.getElementById('memories').addEventListener('click', function (e) {
+    var pick = e.target.dataset.pick, drop = e.target.dataset.drop;
+    if (pick) document.getElementById('p' + pick).click();
+    if (drop) { delete photos['memory' + drop]; photoBoxes(); save(); }
+  });
+  document.getElementById('memories').addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.type === 'file' && t.files[0]) {
+      var i = t.id.slice(1);
+      shrink(t.files[0], 1200).then(function (url) { photos['memory' + i] = url; photoBoxes(); save(); },
+        function () { alert("That photo couldn't be opened. Try a JPEG or PNG."); });
+    }
+    if (t.tagName === 'SELECT') landmarks();
+  });
+  function shrink(file, longest) {
+    function draw(src, w, h) {
+      var k = Math.min(1, longest / Math.max(w, h));
+      var c = document.createElement('canvas');
+      c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.85);
+    }
+    if (window.createImageBitmap) {
+      return createImageBitmap(file, { imageOrientation: 'from-image' }).then(function (b) { return draw(b, b.width, b.height); });
+    }
+    return new Promise(function (ok, bad) {
+      var img = new Image();
+      img.onload = function () { ok(draw(img, img.naturalWidth, img.naturalHeight)); URL.revokeObjectURL(img.src); };
+      img.onerror = bad;
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  // --- text limits: what fits on the game's screen ------------------------------
   // The game draws plain letters only: no emoji, and accents become plain letters.
   function oddChars(s) {
     var plain = s.replace(/[‘’“”–—… ]/g, '');
@@ -226,102 +412,207 @@
     var odd = plain.match(/[^\x20-\x7e\n]/gu);
     return odd ? Array.from(new Set(odd)) : [];
   }
-
-  function updateCount(el) {
-    var limit = +el.dataset.limit, count = el.nextElementSibling, n = el.value.length;
-    var odd = oddChars(el.value);
+  function updateCount(input) {
+    var limit = O.limits[input.dataset.limit], count = input.nextElementSibling, n = input.value.length, odd = oddChars(input.value);
     count.className = 'count' + (n > limit ? ' over' : '') + (odd.length ? ' odd' : '');
-    count.textContent = (odd.length ? 'These won\'t show in the game: ' + odd.join(' ') + '  ·  ' : '') +
+    count.textContent = (odd.length ? "These won't show in the game: " + odd.join(' ') + '  ·  ' : '') +
       (n > limit ? (n - limit) + ' too many  ·  ' : '') + n + ' / ' + limit;
   }
+  function watchCount(input) {
+    input.maxLength = O.limits[input.dataset.limit] + 40;   // room to see it's too long
+    updateCount(input);
+    input.addEventListener('input', function () { updateCount(input); });
+  }
+  form.querySelectorAll('[data-limit]').forEach(watchCount);
 
-  function save() {
+  // --- saving as they go -------------------------------------------------------
+  function fields() {
     var data = {};
-    new FormData(form).forEach(function (v, k) { data[k] = v; });
-    try { localStorage.setItem(STORE, JSON.stringify(data)); } catch (e) {}
+    form.querySelectorAll('input, select, textarea').forEach(function (i) {
+      if (!i.name || i.type === 'file') return;
+      if (i.type === 'radio') { if (i.checked) data[i.name] = i.value; }
+      else if (i.type === 'checkbox') {
+        if (i.name === 'consent') data.consent = i.checked;
+        else { data[i.name] = data[i.name] || []; if (i.checked) data[i.name].push(i.value); }
+      }
+      else data[i.name] = i.value;
+    });
+    return data;
   }
-
+  function save() {
+    if (restoring) return;
+    var data = fields();
+    try { localStorage.setItem(STORE, JSON.stringify({ fields: data, photos: photos })); }
+    catch (e) {   // photos too big for this browser's storage: keep the words at least
+      try { localStorage.setItem(STORE, JSON.stringify({ fields: data, photos: {} })); } catch (e2) {}
+    }
+  }
   function restore() {
-    var data = null;
-    try { data = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
-    if (!data) return;
-    Object.keys(data).forEach(function (k) {
-      var els = form.elements[k];
-      if (!els) return;
-      if (els instanceof RadioNodeList) els.forEach(function (r) { r.checked = r.value === data[k]; });
-      else els.value = data[k];
+    var saved = null;
+    try { saved = JSON.parse(localStorage.getItem(STORE)); } catch (e) {}
+    if (!saved) return;
+    restoring = true;
+    var f = saved.fields || {};
+    photos = saved.photos || {};
+    ['package', 'theme', 'pet_kind'].forEach(function (k) { if (f[k]) check(k, f[k]); });
+    coats();
+    if (f.count) countSel.value = f.count;
+    memories();
+    Object.keys(f).forEach(function (k) {
+      var v = f[k];
+      if (k === 'consent') { document.getElementById('consent').checked = !!v; return; }
+      if (Array.isArray(v)) { form.querySelectorAll('input[name="' + k + '"]').forEach(function (i) { i.checked = v.indexOf(i.value) >= 0; }); return; }
+      var radios = form.querySelectorAll('input[type=radio][name="' + k + '"]');
+      if (radios.length) { check(k, v); return; }
+      var i = form.elements[k];
+      if (i && i.value !== undefined) i.value = v;
     });
+    form.querySelectorAll('[data-limit]').forEach(updateCount);
+    landmarks();
+    photoBoxes();
+    restoring = false;
   }
 
-  restore();
-  form.querySelectorAll('[data-limit]').forEach(function (el) {
-    updateCount(el);
-    el.addEventListener('input', function () { updateCount(el); save(); });
+  form.addEventListener('change', function (e) {
+    var n = e.target.name;
+    if (n === 'pet_kind') coats();
+    if (n === 'count') memories();
+    if (n === 'theme') landmarks();
+    if (n === 'package') photoBoxes();
+    save();
   });
-  form.addEventListener('change', save);
+  form.addEventListener('input', save);
 
-  function one(s) { return s.replace(/\s+/g, ' ').trim(); }
+  memories();
+  restore();
 
-  document.getElementById('make').addEventListener('click', function () {
-    var f = form.elements, problems = [];
-    form.querySelectorAll('[data-limit]').forEach(function (el) {
-      var name = el.closest('section').querySelector('h2').textContent + ': ' +
-        el.labels[0].childNodes[0].textContent.trim();
-      if (!el.value.trim()) problems.push(name + ' is empty');
-      else if (el.value.length > +el.dataset.limit) problems.push(name + ' is too long');
+  // --- has it been sent already? -------------------------------------------------
+  var statusBox = document.getElementById('status');
+  function checkStatus() {
+    var order = document.getElementById('etsy_order').value.trim(), pass = document.getElementById('passphrase').value.trim();
+    if (!/^\d{6,15}$/.test(order) || !pass) { statusBox.textContent = ''; return; }
+    fetch(O.api + '/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order: order, passphrase: pass }) })
+      .then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); })
+      .then(function (res) {
+        var ok = res[0], j = res[1];
+        if (!ok) { statusBox.innerHTML = '<span class="problems">' + esc(j.error || 'Something went wrong.') + '</span>'; return; }
+        if (j.locked) statusBox.innerHTML = '<span class="good">I\'ve started making your game.</span> Message me on Etsy if anything needs changing.';
+        else if (j.submitted) statusBox.innerHTML = '<span class="good">Sent on ' + new Date(j.at).toLocaleString() + '.</span> You can still change anything and send it again.';
+        else statusBox.innerHTML = '<span class="good">Order number and passphrase look right.</span>';
+      })
+      .catch(function () { statusBox.textContent = ''; });
+  }
+  document.getElementById('etsy_order').addEventListener('change', checkStatus);
+  document.getElementById('passphrase').addEventListener('change', checkStatus);
+  checkStatus();
+
+  // --- the bot check (Cloudflare Turnstile), when the site has it ----------------
+  var turnstileId = null;
+  if (O.turnstile_site_key) {
+    window.onTurnstileLoad = function () {
+      turnstileId = window.turnstile.render('#turnstile', { sitekey: O.turnstile_site_key });
+    };
+    var s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad&render=explicit';
+    s.async = true;
+    document.head.appendChild(s);
+  }
+
+  // --- sending ---------------------------------------------------------------------
+  function one(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+
+  function order() {
+    var f = fields(), count = +f.count;
+    function person(role) {
+      return {
+        name: one(f[role + '_name']), pronouns: f[role + '_pronouns'],
+        hairstyle: f[role + '_hairstyle'], clothes: f[role + '_clothes'], extras: f[role + '_extras'] || [],
+        skin: f[role + '_skin'], hair: f[role + '_hair'], outfit: f[role + '_outfit'], trousers: f[role + '_trousers'],
+      };
+    }
+    var memories = [], stops = [];
+    for (var i = 1; i <= count; i++) {
+      memories.push({ title: one(f['m' + i + 't']), caption: one(f['m' + i + 'c']) });
+      stops.push(f['m' + i + 'l']);
+    }
+    return {
+      etsy_order: one(f.etsy_order), package: f['package'], theme: f.theme,
+      hero: person('hero'), partner: person('partner'),
+      pet: { name: one(f.pet_name), kind: f.pet_kind, coat: f.pet_coat, pronouns: f.pet_pronouns },
+      title: one(f.title), dedication: one(f.dedication), final_line: one(f.final_line),
+      memories: memories, stops: stops, message: String(f.message || '').trim(),
+      photo_permission: !!f.consent,
+    };
+  }
+
+  function problems(o) {
+    var out = [], L = O.limits;
+    function need(v, what, limit) {
+      if (!v) out.push(what + ' is empty');
+      else if (limit && v.length > L[limit]) out.push(what + ' is too long');
+    }
+    if (!/^\d{6,15}$/.test(o.etsy_order)) out.push('Your Etsy order number should be digits only');
+    if (!document.getElementById('passphrase').value.trim()) out.push('The order passphrase is empty');
+    need(o.hero.name, "The player's name", 'name');
+    need(o.partner.name, 'Your name', 'name');
+    need(o.pet.name, "The pet's name", 'name');
+    need(o.title, 'The title', 'title');
+    need(o.dedication, 'The dedication', 'dedication');
+    need(o.final_line, 'The last words', 'final_line');
+    o.memories.forEach(function (m, i) {
+      need(m.title, 'Memory ' + (i + 1) + ': the title', 'memory_title');
+      need(m.caption, 'Memory ' + (i + 1) + ': the caption', 'memory_caption');
     });
-    var box = document.getElementById('problems');
-    if (problems.length) {
+    if (!O.stops.repeats && new Set(o.stops).size !== o.stops.length) out.push('Each landmark can only be used once');
+    need(o.message, 'Your message', 'message');
+    if (!o.photo_permission) out.push('Please tick the box about the privacy note');
+    return out;
+  }
+
+  var sendBtn = document.getElementById('send'), box = document.getElementById('problems');
+  sendBtn.addEventListener('click', function () {
+    var o = order(), list = problems(o);
+    if (list.length) {
       box.innerHTML = 'Nearly there:<ul></ul>';
-      problems.forEach(function (p) { var li = document.createElement('li'); li.textContent = p; box.querySelector('ul').appendChild(li); });
-      document.getElementById('output').hidden = true;
+      list.forEach(function (p) { box.querySelector('ul').appendChild(el('li', {}, esc(p))); });
       return;
     }
-    box.textContent = '';
-    var lines = [
-      '=== Pixel gift order (v1) ===',
-      'Package: ' + f['package'].value,
-      'Etsy order: ' + one(f['etsy_order'].value),
-      '',
-      '[Player]',
-      'Name: ' + one(f['hero_name'].value),
-      'Skin: ' + f['hero_skin'].value,
-      'Hair: ' + f['hero_hair'].value,
-      'Outfit: ' + f['hero_outfit'].value,
-      '',
-      '[You]',
-      'Name: ' + one(f['partner_name'].value),
-      'Skin: ' + f['partner_skin'].value,
-      'Hair: ' + f['partner_hair'].value,
-      'Outfit: ' + f['partner_outfit'].value,
-      'Trousers: ' + f['partner_trousers'].value,
-      '',
-      '[Dog]',
-      'Name: ' + one(f['pet_name'].value),
-      'Coat: ' + f['pet_coat'].value,
-      '',
-      '[Words]',
-      'Title: ' + one(f['title'].value),
-      'Dedication: ' + one(f['dedication'].value),
-      'Final line: ' + one(f['final_line'].value),
-    ];
-    for (var i = 1; i <= 6; i++) {
-      lines.push('Memory ' + i + ' title: ' + one(f['m' + i + 't'].value));
-      lines.push('Memory ' + i + ' caption: ' + one(f['m' + i + 'c'].value));
+    var shots = {};
+    if (o['package'] === 'photos') {
+      var missing = [];
+      for (var i = 1; i <= o.memories.length; i++) {
+        if (photos['memory' + i]) shots['memory' + i] = photos['memory' + i].split(',')[1];
+        else missing.push(i);
+      }
+      if (missing.length && !confirm('Memories ' + missing.join(', ') + " don't have a photo yet, so they'll get a drawn picture instead. Send anyway?")) return;
     }
-    lines.push('Message:', f['message'].value.trim(), '=== End of order ===');
-    var text = document.getElementById('text');
-    text.value = lines.join('\n');
-    document.getElementById('output').hidden = false;
-    text.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!O.public_key) { box.textContent = "Sorry, the form isn't ready to send yet. Please message me on Etsy."; return; }
+    var token = turnstileId !== null ? window.turnstile.getResponse(turnstileId) : '';
+    if (O.turnstile_site_key && !token) { box.textContent = 'Please tick the "not a robot" box first.'; return; }
+    box.innerHTML = '';
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Sending...';
+    window.OrderCrypto.seal(O.public_key, { form: O.version, order: o, photos: shots })
+      .then(function (envelope) {
+        return fetch(O.api + '/order', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order: o.etsy_order, passphrase: document.getElementById('passphrase').value.trim(), turnstile: token, envelope: envelope }),
+        });
+      })
+      .then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); })
+      .then(function (res) {
+        if (!res[0]) { box.textContent = res[1].error || 'Something went wrong. Please try again.'; return; }
+        box.innerHTML = '<span class="good">Thank you, that\'s all sent!</span> I\'ll message you on Etsy when your game is ready. Until I start making it, you can change anything here and send it again.';
+        checkStatus();
+      })
+      .catch(function () { box.textContent = "It didn't send. Check your connection and try again; your answers are still here."; })
+      .then(function () {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send my details';
+        if (turnstileId !== null) window.turnstile.reset(turnstileId);
+      });
   });
-
-  document.getElementById('copy').addEventListener('click', function () {
-    var text = document.getElementById('text'), note = document.getElementById('copied');
-    function done() { note.textContent = 'Copied. Now paste it into an Etsy message.'; }
-    if (navigator.clipboard) navigator.clipboard.writeText(text.value).then(done, function () { text.select(); document.execCommand('copy'); done(); });
-    else { text.select(); document.execCommand('copy'); done(); }
-  });
+})();
 </script>
 </body>
 </html>

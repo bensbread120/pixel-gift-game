@@ -1,14 +1,19 @@
 """One gift order, from the buyer's form to the delivered game.
 
-    tools/.venv/Scripts/python tools/gift.py import <pasted.txt>   form text -> orders/<id>/order.json
+    tools/.venv/Scripts/python tools/gift.py fetch                 new orders from the order form -> orders/<id>/
+    tools/.venv/Scripts/python tools/gift.py lock <id>             no more changes from the buyer (start of building)
     tools/.venv/Scripts/python tools/gift.py build <id>            art, pages, card, delivery message
     tools/.venv/Scripts/python tools/gift.py play <id> [--online]  play it in the browser (autopilot with --auto)
-    tools/.venv/Scripts/python tools/gift.py deploy                publish every live gift to Cloudflare Pages
+    tools/.venv/Scripts/python tools/gift.py deploy                publish the site: gifts, order form, privacy note
+    tools/.venv/Scripts/python tools/gift.py keys                  the order form's keys (once; see order_site.py)
+    tools/.venv/Scripts/python tools/gift.py import <pasted.txt>   an order as text (the old form) -> orders/<id>/
 
-The buyer fills in the order form (web/order/index.html, hosted at /order/)
-and pastes the text it makes into an Etsy message. Save that text to a file,
-then `import` it. Photos for the "with photos" package go in
-orders/<id>/photos/ as memory1.jpg, memory2.jpg, ... (one per memory).
+The buyer pays on Etsy, then fills in the order form (web/order/index.html, at
+/order/ on the site), which encrypts their answers and photos and sends them
+to the site's order function; `fetch` brings them here and decrypts them (see
+tools/order_site.py). An order sent as text (the first form, or by hand) can
+still be imported. Photos for the "with photos" package are
+orders/<id>/photos/memory1.jpg, memory2.jpg, ... (one per memory).
 
 A gift has 3 to 6 memories, each at a stop on the walk with a landmark the
 buyer picked (`stops` in order.json, one landmark id per memory, in walking
@@ -63,6 +68,7 @@ THEME_STORY = {'summer': 'picnic', 'winter': 'winter'}
 GAME_PAGE = os.path.join(ROOT, 'build-web', 'sdl3-demo', 'index.html')
 ORDER_FORM = os.path.join(ROOT, 'web', 'order', 'index.html')
 LANDING = os.path.join(ROOT, 'web', 'site-index.html')
+PRIVACY = os.path.join(ROOT, 'web', 'privacy.html')
 DEPLOY_CONFIG = os.path.join(TOOLS, 'deploy.json')
 DESKTOP_EXE = os.path.join(ROOT, 'build', 'sdl3-demo', 'Debug', 'sdl3-demo.exe')
 
@@ -181,24 +187,38 @@ def slugify(s):
     return re.sub(r'[^a-z0-9]+', '-', s.lower()).strip('-') or 'gift'
 
 
-def cmd_import(args):
-    with open(args.file, encoding='utf-8') as f:
-        order = parse_form(f.read())
+def new_order(order, oid):
+    """An order's own fields: its id, and the gift's address and password
+    (never change these after delivery)."""
     today = dt.date.today()
-    oid = args.id or f'{today:%Y%m%d}-{slugify(order["hero"].get("name", ""))}'
-    folder = os.path.join(ORDERS, oid)
-    path = os.path.join(folder, 'order.json')
-    if os.path.exists(path) and not args.force:
-        sys.exit(f'{path} already exists (use --force to replace it)')
-    order = {
+    return {
         'id': oid,
         'created': today.isoformat(),
         **order,
-        # the gift's address and password: never change these after delivery
         'slug': ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(10)),
         'password': f'{secrets.choice(WORDS)}-{secrets.choice(WORDS)}-{secrets.randbelow(90) + 10}',
         'online_until': today.replace(year=today.year + ONLINE_YEARS).isoformat(),
     }
+
+
+def new_id(name):
+    """A folder name for a new order: the date and the player's name, made unique."""
+    base = f'{dt.date.today():%Y%m%d}-{slugify(name)}'
+    oid, k = base, 2
+    while os.path.exists(os.path.join(ORDERS, oid)):
+        oid, k = f'{base}-{k}', k + 1
+    return oid
+
+
+def cmd_import(args):
+    with open(args.file, encoding='utf-8') as f:
+        order = parse_form(f.read())
+    oid = args.id or f'{dt.date.today():%Y%m%d}-{slugify(order["hero"].get("name", ""))}'
+    folder = os.path.join(ORDERS, oid)
+    path = os.path.join(folder, 'order.json')
+    if os.path.exists(path) and not args.force:
+        sys.exit(f'{path} already exists (use --force to replace it)')
+    order = new_order(order, oid)
     os.makedirs(os.path.join(folder, 'photos'), exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(order, f, indent=2, ensure_ascii=False)
@@ -209,6 +229,95 @@ def cmd_import(args):
     _, warnings, errors = validate(order)
     report(warnings, errors)
     print(f'next: check the order, then  tools/.venv/Scripts/python tools/gift.py build {oid}')
+
+
+# ---------------------------------------------------------------------------
+# fetch, lock and keys: orders from the order form (see tools/order_site.py)
+# ---------------------------------------------------------------------------
+def local_orders():
+    """Etsy order number -> order folder, for orders that came with one."""
+    out = {}
+    for oid in os.listdir(ORDERS) if os.path.isdir(ORDERS) else []:
+        path = os.path.join(ORDERS, oid, 'order.json')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                n = json.load(f).get('etsy_order')
+            if n:
+                out[str(n)] = oid
+    return out
+
+
+def cmd_fetch(args):
+    sys.path.insert(0, TOOLS)
+    import base64 as b64
+    import order_site
+    base = args.url or site_config()['url']
+    sent = order_site.admin(base, 'GET', 'orders')
+    known = local_orders()
+    print(f'{len(sent)} order(s) on the site')
+    for item in sorted(sent, key=lambda x: x['at']):
+        n, oid = item['order'], known.get(item['order'])
+        lock_note = ', locked' if item['locked'] else ''
+        old = load_order(oid) if oid else None
+        if old and old.get('submitted_at') == item['at']:
+            print(f'  {oid}: Etsy order {n}, unchanged{lock_note}')
+            continue
+        payload = order_site.decrypt(order_site.admin(base, 'GET', f'orders/{n}'))
+        got = {**payload['order'], 'etsy_order': n, 'submitted_at': item['at'], 'form': payload.get('form')}
+        if old:
+            keep = {k: old[k] for k in ('id', 'created', 'slug', 'password', 'online_until', 'seed', 'crops') if k in old}
+            folder = os.path.join(ORDERS, oid)
+            shutil.copy(os.path.join(folder, 'order.json'), os.path.join(folder, 'order.json.bak'))
+            order = {**got, **keep}
+            what = 'changed by the buyer (the old order.json is order.json.bak)'
+        else:
+            oid = new_id(got.get('hero', {}).get('name', ''))
+            order = new_order(got, oid)
+            what = 'new'
+        folder = os.path.join(ORDERS, oid)
+        photos = os.path.join(folder, 'photos')
+        os.makedirs(photos, exist_ok=True)
+        for f in os.listdir(photos):
+            if f.startswith('memory'):
+                os.remove(os.path.join(photos, f))
+        for name, data in (payload.get('photos') or {}).items():
+            if re.fullmatch(r'memory\d+', name):
+                with open(os.path.join(photos, name + '.jpg'), 'wb') as f:
+                    f.write(b64.b64decode(data))
+        with open(os.path.join(folder, 'order.json'), 'w', encoding='utf-8') as f:
+            json.dump(order, f, indent=2, ensure_ascii=False)
+        print(f'  {oid}: Etsy order {n}, {what}{lock_note}; {len(payload.get("photos") or {})} photos')
+        _, warnings, errors = validate(order)
+        report(warnings, errors)
+    print('next: match each order number to a real order in Shop Manager, then  gift.py lock <id>  and  gift.py build <id>')
+
+
+def cmd_lock(args):
+    sys.path.insert(0, TOOLS)
+    import order_site
+    order = load_order(args.id)
+    if not order.get('etsy_order'):
+        sys.exit(f'{args.id} has no Etsy order number, so it did not come from the order form')
+    out = order_site.admin(args.url or site_config()['url'], 'POST', f'orders/{order["etsy_order"]}/lock')
+    print(f'{args.id}: locked (the buyer can no longer change it on the form)' if out.get('locked') else out)
+
+
+def cmd_keys(args):
+    sys.path.insert(0, TOOLS)
+    import order_site
+    token, passphrase = order_site.make_keys(WORDS, args.force)
+    print(f"""keys made:
+  private key   {order_site.PRIVATE_KEY}   (back this up somewhere safe: without it no order can be opened)
+  public key    {os.path.relpath(order_site.PUBLIC_KEY, ROOT)}   (commit this: the form uses it)
+  admin token   {order_site.ADMIN_TOKEN}
+
+an order passphrase for the shop's Message to Buyers (or choose your own):  {passphrase}
+
+then give the site its secrets (once; again whenever you change one), in PowerShell:
+  $env:CLOUDFLARE_ACCOUNT_ID = "{site_config().get('account_id', '<your account id>')}"
+  npx wrangler pages secret put ORDER_PASSPHRASE --project-name {site_config()['project']}
+  npx wrangler pages secret put ADMIN_TOKEN --project-name {site_config()['project']}   (paste the admin token)
+  npx wrangler pages secret put TURNSTILE_SECRET --project-name {site_config()['project']}   (from Cloudflare Turnstile)""")
 
 
 # ---------------------------------------------------------------------------
@@ -557,12 +666,26 @@ def cmd_deploy(args):
         shutil.rmtree(SITE)
     os.makedirs(SITE)
     shutil.copy(LANDING, os.path.join(SITE, 'index.html'))
-    os.makedirs(os.path.join(SITE, 'order'))
-    shutil.copy(ORDER_FORM, os.path.join(SITE, 'order', 'index.html'))
+    sys.path.insert(0, TOOLS)
+    import order_site
+    form = os.path.join(SITE, 'order')
+    os.makedirs(form)
+    shutil.copy(ORDER_FORM, os.path.join(form, 'index.html'))
+    shutil.copy(os.path.join(ROOT, 'web', 'order', 'crypto.js'), os.path.join(form, 'crypto.js'))
+    options = order_site.write_options(form, LIMITS, config.get('turnstile_site_key'))
+    if not options['public_key']:
+        print('  warning: no order key yet (gift.py keys), so the form cannot send orders')
+    os.makedirs(os.path.join(SITE, 'privacy'))
+    shutil.copy(PRIVACY, os.path.join(SITE, 'privacy', 'index.html'))
+    with open(PRIVACY, encoding='utf-8') as f:
+        gaps = f.read().count('[to fill in')
+    if gaps:
+        print(f'  warning: the privacy note (web/privacy.html) still has {gaps} [to fill in] gaps')
     with open(os.path.join(SITE, 'robots.txt'), 'w') as f:
         f.write('User-agent: *\nDisallow: /g/\n')
     with open(os.path.join(SITE, '_headers'), 'w') as f:
-        f.write('/g/*\n  X-Robots-Tag: noindex\n  Referrer-Policy: no-referrer\n  Cache-Control: no-cache\n')
+        f.write('/g/*\n  X-Robots-Tag: noindex\n  Referrer-Policy: no-referrer\n  Cache-Control: no-cache\n'
+                '/order/*\n  X-Robots-Tag: noindex\n  Cache-Control: no-cache\n')
 
     today, live, expired = dt.date.today(), [], []
     for oid in sorted(os.listdir(ORDERS)) if os.path.isdir(ORDERS) else []:
@@ -575,6 +698,10 @@ def cmd_deploy(args):
             expired.append(oid)
             continue
         dest = os.path.join(SITE, 'g', order['slug'])
+        if os.path.exists(dest):
+            other = next(o for o in live if load_order(o)['slug'] == order['slug'])
+            sys.exit(f'{oid} and {other} have the same slug ({order["slug"]}), so one gift would replace the other. '
+                     f'Give one a new slug and password in its order.json (if neither has been delivered), and build it again.')
         os.makedirs(dest)
         shutil.copy(page, os.path.join(dest, 'index.html'))
         live.append(oid)
@@ -585,7 +712,11 @@ def cmd_deploy(args):
     wrangler = shutil.which('wrangler') or shutil.which('wrangler.cmd')
     cmd = [wrangler or 'npx', *([] if wrangler else ['wrangler']), 'pages', 'deploy', SITE,
            '--project-name', config['project'], '--branch', 'main', '--commit-dirty=true']
-    sys.exit(subprocess.call(cmd))
+    # run from the repo, so the order function (functions/) and the R2 binding
+    # (wrangler.toml) go up with the site
+    # the Cloudflare account to use, when the login can reach more than one
+    env = {**os.environ, **({'CLOUDFLARE_ACCOUNT_ID': config['account_id']} if config.get('account_id') else {})}
+    sys.exit(subprocess.call(cmd, cwd=ROOT, env=env, shell=os.name == 'nt' and not wrangler))
 
 
 def main():
@@ -604,8 +735,16 @@ def main():
     s.add_argument('--desktop', action='store_true', help='the desktop build instead of the browser')
     s = sub.add_parser('deploy', help='publish all live gifts to Cloudflare Pages')
     s.add_argument('--dry-run', action='store_true', help='build site/ but do not upload it')
+    s = sub.add_parser('fetch', help='download new or changed orders from the order form')
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json), e.g. http://127.0.0.1:8788 locally')
+    s = sub.add_parser('lock', help='stop the buyer changing an order on the form')
+    s.add_argument('id')
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('keys', help="make the order form's key pair, admin token and a passphrase")
+    s.add_argument('--force', action='store_true', help='replace an existing key pair (old orders become unreadable)')
     args = p.parse_args()
-    {'import': cmd_import, 'build': cmd_build, 'play': cmd_play, 'deploy': cmd_deploy}[args.cmd](args)
+    {'import': cmd_import, 'build': cmd_build, 'play': cmd_play, 'deploy': cmd_deploy,
+     'fetch': cmd_fetch, 'lock': cmd_lock, 'keys': cmd_keys}[args.cmd](args)
 
 
 if __name__ == '__main__':
