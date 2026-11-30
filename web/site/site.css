@@ -1,0 +1,34 @@
+/* The site's shared bar and footer, on every page (landing, order form,
+   privacy note). Each page keeps its own colours (--paper, --ink, --muted,
+   --line, --accent) and layout; this only styles .sitenav and .sitefoot. */
+
+.sitenav {
+  position: sticky; top: 0; z-index: 20;
+  background: color-mix(in srgb, var(--paper, #fff8ec) 92%, transparent);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line, #e6d9cc);
+}
+.sitenav-in {
+  max-width: 1040px; margin: 0 auto; padding: 10px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+.sitenav a { color: var(--ink, #2b1d2a); text-decoration: none; }
+.sitenav .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: 0.01em; }
+.sitenav .brand svg { width: 22px; height: 19px; flex: none; }
+.sitenav nav { display: flex; gap: 4px; flex-wrap: wrap; margin-right: -8px; }
+.sitenav nav a { padding: 6px 8px; border-radius: 8px; color: var(--muted, #6f6170); }
+.sitenav nav a:hover { color: var(--ink, #2b1d2a); background: var(--line, #e6d9cc); }
+.sitenav nav a[aria-current="page"] { color: var(--accent, #d4507a); font-weight: 600; }
+.sitenav nav a:focus-visible, .sitenav .brand:focus-visible { outline: 2px solid var(--accent, #d4507a); outline-offset: 2px; }
+.sitenav .ext::after { content: " \2197"; font-size: 0.85em; }
+
+.sitefoot {
+  max-width: 1040px; margin: 0 auto; padding: 24px 16px 40px;
+  display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between;
+  font: 14px/1.5 system-ui, sans-serif; color: var(--muted, #6f6170);
+  border-top: 1px solid var(--line, #e6d9cc);
+}
+.sitefoot a { color: var(--muted, #6f6170); }
+.sitefoot a:hover { color: var(--accent, #d4507a); }
+.sitefoot nav { display: flex; gap: 16px; flex-wrap: wrap; }

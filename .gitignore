@@ -91,9 +91,10 @@ art-src/*
 # Deploy secrets
 .env
 
-# Orders hold buyers' names, words and photos; site/ is built from them.
+# Orders hold buyers' names, words and photos. /site/ is what deploy builds (web/site/ is
+# the landing page source, and is committed).
 orders/
-site/
+/site/
 
 # The order function's secrets when running the site locally, and wrangler's cache
 .dev.vars

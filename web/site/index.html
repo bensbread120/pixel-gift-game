@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pixel gift games</title>
+  <!--
+    The landing page (web/site/). tools/gift.py deploy copies this folder to
+    the site's root, fills in __SITE_URL__ and the Etsy link (deploy.json's
+    "etsy_url"; without one, what's between the etsy markers is left out and
+    what's between the noetsy markers shown instead), and writes the parade's art to landing/ (tools/site_landing.py).
+    The timelapse in media/ is made by tools/make_timelapse.py.
+  -->
+  <meta name="description" content="A tiny pixel-art game starring the two of you and your pet: walk through a little village, find your memories, and read your message at the end. Plays in any browser.">
+  <meta property="og:title" content="Pixel gift games">
+  <meta property="og:description" content="A tiny pixel-art game about the two of you, made as a gift.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="__SITE_URL__/">
+  <meta property="og:image" content="__SITE_URL__/media/still-winter.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 6' shape-rendering='crispEdges'%3E%3Cpath fill='%23e86a8e' d='M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/site.css">
+  <style>
+    :root {
+      --paper: #fff8ec; --card: #ffffff; --ink: #2b1d2a; --muted: #6f6170;
+      --line: #e6d9cc; --accent: #d4507a; --accent-ink: #ffffff; --soft: #f6b3c6;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #141419; --card: #1e1e26; --ink: #eeeaf0; --muted: #a49cab;
+        --line: #33313d; --accent: #e86a8e; --accent-ink: #141419; --soft: #5b2b3b;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 system-ui, sans-serif; overflow-x: hidden; }
+    a { color: var(--accent); }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+    .px { image-rendering: -moz-crisp-edges; image-rendering: pixelated; }
+
+    /* hero */
+    .hero { padding-top: 56px; padding-bottom: 24px; text-align: center; }
+    .hero h1 { font-size: clamp(30px, 6vw, 52px); line-height: 1.08; margin: 0 auto 16px; max-width: 14em; letter-spacing: -0.01em; text-wrap: balance; }
+    .hero h1 em { font-style: normal; color: var(--accent); }
+    .hero p { color: var(--muted); max-width: 34em; margin: 0 auto 24px; font-size: clamp(16px, 2.2vw, 19px); text-wrap: pretty; }
+    .ctas { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px;
+      font-weight: 600; text-decoration: none; border: 2px solid var(--accent); transition: transform .12s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+    .btn.main { background: var(--accent); color: var(--accent-ink); }
+    .btn.quiet { color: var(--accent); background: transparent; }
+
+    /* the parade: a strip of lawn and path the characters walk along */
+    .parade { position: relative; width: 100%; overflow: hidden; margin: 24px 0 8px; }
+    .parade .ground { position: absolute; left: 0; right: 0; bottom: 0; background-repeat: repeat-x; }
+    .parade .sprite { position: absolute; left: 0; top: 0; background-repeat: no-repeat; will-change: transform; }
+    .parade-note { text-align: center; color: var(--muted); font-size: 15px; margin: 8px auto 0; padding: 0 16px; max-width: 40em; }
+
+    section.block { padding-top: 56px; padding-bottom: 8px; }
+    h2 { font-size: clamp(24px, 4vw, 32px); line-height: 1.2; margin: 0 0 8px; text-align: center; text-wrap: balance; }
+    .sub { text-align: center; color: var(--muted); margin: 0 auto 28px; max-width: 36em; }
+
+    /* timelapse */
+    .tabs { display: flex; justify-content: center; gap: 8px; margin: 0 0 16px; flex-wrap: wrap; }
+    .tabs button {
+      font: inherit; font-size: 15px; padding: 7px 14px; border-radius: 999px; cursor: pointer;
+      border: 1.5px solid var(--line); background: var(--card); color: var(--muted);
+    }
+    .tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    figure.film { margin: 0 auto; max-width: 960px; }
+    .screen {
+      position: relative; aspect-ratio: 3 / 2; border-radius: 14px; overflow: hidden;
+      background: #241a28; border: 6px solid #2b1d2a; box-shadow: 0 10px 30px rgba(43, 29, 42, .18);
+    }
+    .screen img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    figure.film figcaption { color: var(--muted); text-align: center; font-size: 15px; margin-top: 12px; }
+
+    /* steps */
+    .steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: step; }
+    .steps li { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; counter-increment: step; }
+    .steps li::before {
+      content: counter(step); display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px;
+      background: var(--soft); color: var(--ink); font-weight: 700; margin-bottom: 10px;
+    }
+    .steps h3 { margin: 0 0 6px; font-size: 18px; }
+    .steps p { margin: 0; color: var(--muted); font-size: 16px; }
+    @media (max-width: 760px) { .steps { grid-template-columns: 1fr; } }
+
+    .facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 24px; max-width: 820px; margin: 0 auto; padding: 0; list-style: none; }
+    .facts li { padding-left: 28px; position: relative; color: var(--muted); }
+    .facts li b { color: var(--ink); font-weight: 600; }
+    .facts li::before {
+      content: ""; position: absolute; left: 0; top: 0.45em; width: 14px; height: 12px;
+      background: var(--accent);
+      clip-path: polygon(14% 0, 43% 0, 43% 17%, 57% 17%, 57% 0, 86% 0, 86% 17%, 100% 17%, 100% 50%, 86% 50%, 86% 67%, 71% 67%, 71% 83%, 57% 83%, 57% 100%, 43% 100%, 43% 83%, 29% 83%, 29% 67%, 14% 67%, 14% 50%, 0 50%, 0 17%, 14% 17%);
+    }
+    @media (max-width: 640px) { .facts { grid-template-columns: 1fr; } }
+
+    .closing { text-align: center; padding-top: 56px; padding-bottom: 48px; }
+    .closing p { color: var(--muted); margin: 0 auto 20px; max-width: 32em; }
+
+    @media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:hover { transform: none; } }
+  </style>
+</head>
+<body>
+<header class="sitenav">
+  <div class="sitenav-in">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 7 6" aria-hidden="true" shape-rendering="crispEdges"><path fill="#e86a8e" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/><path fill="#f6b3c6" d="M1 1h1v1H1z"/></svg>
+      Pixel gift games
+    </a>
+    <nav aria-label="Site">
+      <a href="/" aria-current="page">Home</a>
+      <a href="/order/">Order form</a>
+      <a href="/privacy/">Privacy</a>
+      <a class="ext" href="https://benhatfield.com">whoami</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <h1>A tiny game about <em>the two of you</em></h1>
+    <p>A little pixel-art adventure starring you, your person and your pet. Walk through a village, find your memories along the way, and finish with your own message. It opens in any browser, on a phone or a laptop.</p>
+    <div class="ctas">
+      <!--etsy--><a class="btn main" href="__ETSY_URL__">Order on Etsy</a><!--/etsy-->
+      <a class="btn quiet" href="/order/">Already ordered? Fill in your details</a>
+    </div>
+  </div>
+
+  <div class="parade" id="parade" aria-hidden="true"></div>
+  <p class="parade-note">Any look for either person: hairstyles, outfits, glasses, beards and hats, plus a dog or a cat.</p>
+
+  <section class="block wrap" aria-labelledby="film-h">
+    <h2 id="film-h">A whole gift, sped up</h2>
+    <p class="sub">From waking up at home, along the trail past each memory, to the ending.</p>
+    <div class="tabs" role="tablist" aria-label="Village">
+      <button type="button" role="tab" id="tab-winter" aria-selected="true" aria-controls="film" data-film="winter">Snowy village</button>
+      <button type="button" role="tab" id="tab-summer" aria-selected="false" aria-controls="film" data-film="summer">Summer village</button>
+    </div>
+    <figure class="film" id="film" role="tabpanel" aria-labelledby="tab-winter">
+      <div class="screen">
+        <picture>
+          <source id="film-anim" srcset="/media/timelapse-winter.webp" media="(prefers-reduced-motion: no-preference)" type="image/webp">
+          <img id="film-still" class="px" src="/media/still-winter.png" width="480" height="320"
+               alt="The snowy village gift playing: the couple and their cat walk through the snow past each memory." loading="lazy">
+        </picture>
+      </div>
+      <figcaption id="film-cap">The snowy Christmas village, start to finish, sped up.</figcaption>
+    </figure>
+  </section>
+
+  <section class="block wrap" aria-labelledby="how-h">
+    <h2 id="how-h">How it works</h2>
+    <p class="sub">Three steps, and nothing to install.</p>
+    <ol class="steps">
+      <li>
+        <h3>Order on Etsy</h3>
+        <p>Pick <b>Basic</b>, with a drawn picture for each memory, or <b>With photos</b>, where your photos become pixel-art memory cards.</p>
+      </li>
+      <li>
+        <h3>Fill in the form</h3>
+        <p>Choose how you both look, your pet and your village, then add 3 to 6 memories, a landmark for each and your message.</p>
+      </li>
+      <li>
+        <h3>Get your game</h3>
+        <p>A private link with its own password, a printable card with a QR code that opens it, and a copy to keep that works offline.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section class="block wrap" aria-labelledby="facts-h">
+    <h2 id="facts-h">Good to know</h2>
+    <p class="sub">Made to be opened on the day, and kept.</p>
+    <ul class="facts">
+      <li><b>Plays anywhere.</b> Phones, tablets and laptops, in the browser they already have.</li>
+      <li><b>Private.</b> The link is secret, and the game is locked with its own password.</li>
+      <li><b>Yours to keep.</b> Online for two years, and the offline copy keeps working after that.</li>
+      <li><b>Checked by a person.</b> I build every gift and play it through before it's sent.</li>
+      <li><b>Two villages.</b> A summer village with a picnic, or a snowy one for Christmas.</li>
+      <li><b>Your words.</b> Every memory and the ending message are written by you.</li>
+    </ul>
+  </section>
+
+  <div class="wrap closing">
+    <h2>Make one for your person</h2>
+    <!--etsy--><p>Order on Etsy, then tell me about the two of you on the form.</p><!--/etsy-->
+    <!--noetsy--><p>The Etsy shop opens soon. Already ordered? Tell me about the two of you on the form.</p><!--/noetsy-->
+    <div class="ctas">
+      <!--etsy--><a class="btn main" href="__ETSY_URL__">Order on Etsy</a><!--/etsy-->
+      <a class="btn quiet" href="/order/">Fill in your details</a>
+    </div>
+  </div>
+</main>
+
+<footer class="sitefoot">
+  <span>Pixel gift games</span>
+  <nav aria-label="Footer">
+    <a href="/order/">Order form</a>
+    <a href="/privacy/">Privacy</a>
+    <a href="https://benhatfield.com">whoami</a>
+  </nav>
+</footer>
+
+<script src="/landing.js" defer></script>
+</body>
+</html>

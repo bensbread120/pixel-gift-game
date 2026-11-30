@@ -10,19 +10,27 @@
 //   GET  /api/admin/orders          every order kept: number, when, locked   } with the
 //   GET  /api/admin/orders/<n>      one order's envelope                     } admin token
 //   POST /api/admin/orders/<n>/lock no more changes from the buyer           }
+//   GET    /api/admin/gifts         every published gift: slug, order, until } with the
+//   PUT    /api/admin/gifts/<slug>  publish (or replace) one gift's page     } admin token
+//   DELETE /api/admin/gifts/<slug>  take one gift offline                    }
 //
 // Bindings and secrets (wrangler.toml, `wrangler pages secret put`; .dev.vars
 // when running locally):
-//   ORDERS            the R2 bucket
+//   ORDERS            the R2 bucket for orders
+//   GIFTS             the R2 bucket for published gifts (served by functions/g/)
 //   ORDER_PASSPHRASE  the passphrase in the shop's Message to Buyers
 //   ADMIN_TOKEN       what gift.py fetch sends (~/.pixel-gift/admin-token.txt)
 //   TURNSTILE_SECRET  Cloudflare Turnstile's secret (no bot check without it)
 //
 // R2 keys: orders/<order number>/submission.json (the envelope) and
-// orders/<order number>/locked.
+// orders/<order number>/locked in ORDERS; gifts/<slug>.html in GIFTS, with the
+// gift's order id and online_until date as metadata.
 
 const MAX_BYTES = 20 * 1024 * 1024;   // an order with six photos is about 2 MB
 const ORDER_NUMBER = /^\d{6,15}$/;
+const MAX_GIFT_BYTES = 30 * 1024 * 1024;   // a gift is about 1.5 MB
+const SLUG = /^[a-z0-9]{6,32}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -132,6 +140,40 @@ async function listOrders(env) {
   return Object.values(out).filter(o => o.at);
 }
 
+async function listGifts(env) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.GIFTS.list({ prefix: 'gifts/', cursor, include: ['customMetadata'] });
+    for (const o of page.objects) {
+      const m = /^gifts\/([a-z0-9]+)\.html$/.exec(o.key);
+      if (!m) continue;
+      out.push({ slug: m[1], id: o.customMetadata?.id || null, online_until: o.customMetadata?.online_until || null,
+                 at: o.customMetadata?.at || o.uploaded.toISOString(), size: o.size });
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return out;
+}
+
+async function putGift(request, env, slug) {
+  const until = request.headers.get('X-Online-Until') || '';
+  const id = (request.headers.get('X-Order-Id') || '').slice(0, 80);
+  if (!DATE.test(until)) return fail(400, 'X-Online-Until must be a date (YYYY-MM-DD).');
+  if ((+request.headers.get('Content-Length') || 0) > MAX_GIFT_BYTES) return fail(413, 'That gift is too big.');
+  const body = await request.arrayBuffer();
+  if (!body.byteLength || body.byteLength > MAX_GIFT_BYTES) return fail(413, 'That gift is empty or too big.');
+  const old = await env.GIFTS.head(`gifts/${slug}.html`);
+  if (old && old.customMetadata?.id && id && old.customMetadata.id !== id && request.headers.get('X-Replace') !== 'yes')
+    return fail(409, `That link already belongs to ${old.customMetadata.id}.`);
+  const at = new Date().toISOString();
+  await env.GIFTS.put(`gifts/${slug}.html`, body, {
+    httpMetadata: { contentType: 'text/html; charset=utf-8' },
+    customMetadata: { id, online_until: until, at },
+  });
+  return json({ ok: true, slug, id, online_until: until, at, size: body.byteLength, replaced: !!old });
+}
+
 export async function onRequest({ request, env, params }) {
   const route = (params.route || []).join('/');
   const method = request.method;
@@ -142,7 +184,20 @@ export async function onRequest({ request, env, params }) {
 
   if (route.startsWith('admin/')) {
     if (!adminOk(request, env)) return fail(401, 'Not allowed.');
-    const parts = route.split('/');   // admin, orders, <n>, lock
+    const parts = route.split('/');   // admin, orders, <n>, lock  /  admin, gifts, <slug>
+    if (parts[1] === 'gifts') {
+      if (!env.GIFTS) return fail(500, 'The gift store (GIFTS) is not set up.');
+      if (parts.length === 2 && method === 'GET') return json(await listGifts(env));
+      const slug = parts[2];
+      if (parts.length !== 3 || !SLUG.test(slug || '')) return fail(400, 'Bad gift link.');
+      if (method === 'PUT') return putGift(request, env, slug);
+      if (method === 'DELETE') {
+        const had = await env.GIFTS.head(`gifts/${slug}.html`);
+        await env.GIFTS.delete(`gifts/${slug}.html`);
+        return json({ ok: true, slug, removed: !!had });
+      }
+      return fail(404, 'Not found.');
+    }
     if (parts[1] !== 'orders') return fail(404, 'Not found.');
     if (parts.length === 2 && method === 'GET') return json(await listOrders(env));
     const n = parts[2];

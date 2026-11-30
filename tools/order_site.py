@@ -100,18 +100,27 @@ def decrypt(envelope):
 # ---------------------------------------------------------------------------
 # the order function's admin side
 # ---------------------------------------------------------------------------
-def admin(base, method, path):
-    """Call the order function's admin side with the admin token; JSON back."""
+def admin(base, method, path, data=None, headers=None, exit_on_error=True):
+    """Call the order function's admin side with the admin token; JSON back.
+    `data` (bytes) is sent as the body, with any extra `headers`. With
+    exit_on_error=False an HTTP error comes back as {'error': ..., 'status': code}."""
     if not os.path.exists(ADMIN_TOKEN):
         sys.exit(f'{ADMIN_TOKEN} is missing: run gift.py keys first')
     token = open(ADMIN_TOKEN).read().strip()
-    req = urllib.request.Request(base.rstrip('/') + '/api/admin/' + path, method=method,
-                                 headers={'Authorization': f'Bearer {token}', 'User-Agent': 'pixel-gift-fetch'})
+    req = urllib.request.Request(base.rstrip('/') + '/api/admin/' + path, method=method, data=data,
+                                 headers={'Authorization': f'Bearer {token}', 'User-Agent': 'pixel-gift-fetch',
+                                          **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.urlopen(req, timeout=120) as r:
             return json.loads(r.read().decode('utf-8'))
     except urllib.error.HTTPError as e:
-        sys.exit(f'{method} {path}: {e.code} {e.read().decode("utf-8", "replace")[:200]}')
+        body = e.read().decode('utf-8', 'replace')[:300]
+        if not exit_on_error:
+            try:
+                return {**json.loads(body), 'status': e.code}
+            except ValueError:
+                return {'error': body, 'status': e.code}
+        sys.exit(f'{method} {path}: {e.code} {body}')
 
 
 # ---------------------------------------------------------------------------
