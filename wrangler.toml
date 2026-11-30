@@ -1,0 +1,14 @@
+# Cloudflare Pages: the gift site. tools/gift.py deploy builds site/ and uploads
+# it with the order function in functions/ (README, "Deploying"). Secrets are
+# not here: set them with `npx wrangler pages secret put NAME` (see gift.py
+# keys), and in .dev.vars when running the site locally (`npx wrangler pages dev`).
+name = "pixel-gift-game"
+pages_build_output_dir = "site"
+compatibility_date = "2025-09-01"
+
+# Orders from the order form, encrypted (functions/api/[[route]].js). The
+# binding is the name the code uses for the bucket (env.ORDERS), so keep it
+# ORDERS whatever wrangler suggests; bucket_name is the bucket in Cloudflare.
+[[r2_buckets]]
+binding = "ORDERS"
+bucket_name = "pixel-gift-orders"

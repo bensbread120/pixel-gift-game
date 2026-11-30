@@ -94,3 +94,8 @@ art-src/*
 # Orders hold buyers' names, words and photos; site/ is built from them.
 orders/
 site/
+
+# The order function's secrets when running the site locally, and wrangler's cache
+.dev.vars
+.wrangler/
+node_modules/
