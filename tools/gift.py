@@ -4,7 +4,10 @@
     tools/.venv/Scripts/python tools/gift.py lock <id>             no more changes from the buyer (start of building)
     tools/.venv/Scripts/python tools/gift.py build <id>            art, pages, card, delivery message
     tools/.venv/Scripts/python tools/gift.py play <id> [--online]  play it in the browser (autopilot with --auto)
-    tools/.venv/Scripts/python tools/gift.py deploy                publish the site: gifts, order form, privacy note
+    tools/.venv/Scripts/python tools/gift.py publish <id>          put one gift online (no other gift changes)
+    tools/.venv/Scripts/python tools/gift.py unpublish <id>        take one gift offline
+    tools/.venv/Scripts/python tools/gift.py gifts                 what's online, next to the orders here
+    tools/.venv/Scripts/python tools/gift.py deploy                publish the site: landing page, order form, privacy note
     tools/.venv/Scripts/python tools/gift.py keys                  the order form's keys (once; see order_site.py)
     tools/.venv/Scripts/python tools/gift.py import <pasted.txt>   an order as text (the old form) -> orders/<id>/
 
@@ -67,7 +70,7 @@ STORIES = os.path.join(ROOT, 'content', 'stories')
 THEME_STORY = {'summer': 'picnic', 'winter': 'winter'}
 GAME_PAGE = os.path.join(ROOT, 'build-web', 'sdl3-demo', 'index.html')
 ORDER_FORM = os.path.join(ROOT, 'web', 'order', 'index.html')
-LANDING = os.path.join(ROOT, 'web', 'site-index.html')
+LANDING = os.path.join(ROOT, 'web', 'site')   # the landing page and what it loads
 PRIVACY = os.path.join(ROOT, 'web', 'privacy.html')
 DEPLOY_CONFIG = os.path.join(TOOLS, 'deploy.json')
 DESKTOP_EXE = os.path.join(ROOT, 'build', 'sdl3-demo', 'Debug', 'sdl3-demo.exe')
@@ -630,6 +633,7 @@ def cmd_build(args):
     size = os.path.getsize(os.path.join(out, keepsake)) / 1e6
     print(f'built {os.path.relpath(out, ROOT)}: {keepsake} ({size:.1f} MB), online.html, card.png, message.txt')
     print(f'next: play it through:  tools/.venv/Scripts/python tools/gift.py play {args.id} --auto')
+    print(f'      then put it online:  tools/.venv/Scripts/python tools/gift.py publish {args.id}')
 
 
 # ---------------------------------------------------------------------------
@@ -658,16 +662,140 @@ def cmd_play(args):
 
 
 # ---------------------------------------------------------------------------
-# deploy: every live gift, the order form and a landing page -> Cloudflare Pages
+# publish: one gift at a time, to R2 (served at /g/<slug>/ by functions/g/)
 # ---------------------------------------------------------------------------
+def order_ids():
+    if not os.path.isdir(ORDERS):
+        return []
+    return sorted(o for o in os.listdir(ORDERS) if os.path.exists(os.path.join(ORDERS, o, 'order.json')))
+
+
+def publish_problem(oid, order):
+    """Why this gift shouldn't go online as built, or None."""
+    folder = os.path.join(ORDERS, oid)
+    page = os.path.join(folder, 'delivery', 'online.html')
+    if not os.path.exists(page):
+        return f'not built yet:  gift.py build {oid}'
+    if os.path.getmtime(os.path.join(folder, 'order.json')) > os.path.getmtime(page):
+        return f'order.json changed after the last build:  gift.py build {oid}'
+    message = os.path.join(folder, 'delivery', 'message.txt')
+    if os.path.exists(message):
+        with open(message, encoding='utf-8') as f:
+            if gift_url(order) not in f.read():
+                return (f'built for another address (its card and message do not use {gift_url(order)}; '
+                        f'tools/deploy.json changed since):  gift.py build {oid}')
+    for other in order_ids():
+        if other != oid and load_order(other).get('slug') == order['slug']:
+            return (f'{other} has the same slug ({order["slug"]}), so one gift would replace the other. Give one a '
+                    f'new slug and password in its order.json (if neither has been delivered), and build it again.')
+    return None
+
+
+def cmd_publish(args):
+    sys.path.insert(0, TOOLS)
+    import order_site
+    if not args.ids and not args.all:
+        sys.exit('which gift?  gift.py publish <id> [<id> ...]   (or --all for every live gift)')
+    base = args.url or site_config()['url']
+    ids = order_ids() if args.all else args.ids
+    today, failed = dt.date.today(), 0
+    for oid in ids:
+        order = load_order(oid)
+        if dt.date.fromisoformat(order['online_until']) < today:
+            print(f'  {oid}: past its online_until ({order["online_until"]}), left offline')
+            continue
+        problem = publish_problem(oid, order)
+        if problem:
+            if args.all and problem.startswith('not built'):
+                continue
+            print(f'  {oid}: {problem}')
+            failed += 1
+            continue
+        with open(os.path.join(ORDERS, oid, 'delivery', 'online.html'), 'rb') as f:
+            data = f.read()
+        out = order_site.admin(base, 'PUT', f'gifts/{order["slug"]}', data, {
+            'Content-Type': 'text/html; charset=utf-8', 'X-Online-Until': order['online_until'],
+            'X-Order-Id': oid, **({'X-Replace': 'yes'} if args.replace else {})}, exit_on_error=False)
+        if out.get('error'):
+            print(f'  {oid}: not published: {out["error"]} ({out.get("status")})')
+            failed += 1
+            continue
+        print(f'  {oid}: {"replaced" if out.get("replaced") else "published"} at {gift_url(order)} '
+              f'({len(data) / 1e6:.1f} MB, online until {order["online_until"]})')
+    if failed:
+        sys.exit(f'{failed} gift(s) not published')
+
+
+def cmd_unpublish(args):
+    sys.path.insert(0, TOOLS)
+    import order_site
+    slug = args.id if args.slug else load_order(args.id)['slug']
+    out = order_site.admin(args.url or site_config()['url'], 'DELETE', f'gifts/{slug}')
+    print(f'{args.id}: taken offline ({slug})' if out.get('removed') else f'{args.id}: was not online ({slug})')
+
+
+def cmd_gifts(args):
+    """What's online, next to what's here."""
+    sys.path.insert(0, TOOLS)
+    import order_site
+    online = {g['slug']: g for g in order_site.admin(args.url or site_config()['url'], 'GET', 'gifts')}
+    local = {}
+    for oid in order_ids():
+        slug = load_order(oid).get('slug')
+        if slug:
+            local[slug] = oid
+    today = dt.date.today().isoformat()
+    print(f'{len(online)} gift(s) online')
+    for slug, g in sorted(online.items(), key=lambda x: x[1].get('id') or ''):
+        notes = []
+        if (g.get('online_until') or '9999') < today:
+            notes.append(f'expired (its link answers 410):  gift.py unpublish --slug {slug}')
+        oid = local.get(slug)
+        if not oid:
+            notes.append('no order folder here for it: restore orders/ from the backup')
+        else:
+            page = os.path.join(ORDERS, oid, 'delivery', 'online.html')
+            built = dt.datetime.fromtimestamp(os.path.getmtime(page), dt.timezone.utc) if os.path.exists(page) else None
+            if built and built > dt.datetime.fromisoformat(g['at'].replace('Z', '+00:00')):
+                notes.append(f'rebuilt since it was published:  gift.py publish {oid}')
+        print(f'  {g.get("id") or "?":24} /g/{slug}/  until {g.get("online_until")}' + ''.join(f'\n      {n}' for n in notes))
+    for slug, oid in sorted(local.items(), key=lambda x: x[1]):
+        order = load_order(oid)
+        if slug not in online and order.get('online_until', '') >= today and \
+                os.path.exists(os.path.join(ORDERS, oid, 'delivery', 'online.html')):
+            print(f'  {oid:24} built but not online:  gift.py publish {oid}')
+
+
+# ---------------------------------------------------------------------------
+# deploy: the site itself (landing page, order form, privacy note, functions)
+# -> Cloudflare Pages. Gifts are not part of it: see publish.
+# ---------------------------------------------------------------------------
+def landing_page(config):
+    """The landing page, with the Etsy link from deploy.json (or without the
+    Etsy buttons while there's none)."""
+    with open(os.path.join(LANDING, 'index.html'), encoding='utf-8') as f:
+        page = f.read().replace('__SITE_URL__', config['url'].rstrip('/'))
+    etsy = config.get('etsy_url')
+    keep, drop = ('etsy', 'noetsy') if etsy else ('noetsy', 'etsy')
+    page = re.sub(rf'<!--{drop}-->.*?<!--/{drop}-->', '', page, flags=re.S)
+    page = page.replace(f'<!--{keep}-->', '').replace(f'<!--/{keep}-->', '')
+    return page.replace('__ETSY_URL__', (etsy or '').replace('&', '&amp;').replace('"', '&quot;'))
+
+
 def cmd_deploy(args):
     config = site_config()
     if os.path.isdir(SITE):
         shutil.rmtree(SITE)
-    os.makedirs(SITE)
-    shutil.copy(LANDING, os.path.join(SITE, 'index.html'))
+    shutil.copytree(LANDING, SITE, ignore=shutil.ignore_patterns('index.html'))
+    with open(os.path.join(SITE, 'index.html'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(landing_page(config))
+    if not config.get('etsy_url'):
+        print('  note: no "etsy_url" in tools/deploy.json, so the landing page has no Etsy button yet')
     sys.path.insert(0, TOOLS)
     import order_site
+    import site_landing
+    cast = site_landing.write_cast(os.path.join(SITE, 'landing'))
+    print(f'landing page: {len(cast)} characters in the parade')
     form = os.path.join(SITE, 'order')
     os.makedirs(form)
     shutil.copy(ORDER_FORM, os.path.join(form, 'index.html'))
@@ -682,37 +810,19 @@ def cmd_deploy(args):
     if gaps:
         print(f'  warning: the privacy note (web/privacy.html) still has {gaps} [to fill in] gaps')
     with open(os.path.join(SITE, 'robots.txt'), 'w') as f:
-        f.write('User-agent: *\nDisallow: /g/\n')
+        f.write('User-agent: *\nDisallow: /g/\nDisallow: /order/\n')
     with open(os.path.join(SITE, '_headers'), 'w') as f:
-        f.write('/g/*\n  X-Robots-Tag: noindex\n  Referrer-Policy: no-referrer\n  Cache-Control: no-cache\n'
-                '/order/*\n  X-Robots-Tag: noindex\n  Cache-Control: no-cache\n')
-
-    today, live, expired = dt.date.today(), [], []
-    for oid in sorted(os.listdir(ORDERS)) if os.path.isdir(ORDERS) else []:
-        path = os.path.join(ORDERS, oid, 'order.json')
-        page = os.path.join(ORDERS, oid, 'delivery', 'online.html')
-        if not (os.path.exists(path) and os.path.exists(page)):
-            continue
-        order = load_order(oid)
-        if dt.date.fromisoformat(order['online_until']) < today:
-            expired.append(oid)
-            continue
-        dest = os.path.join(SITE, 'g', order['slug'])
-        if os.path.exists(dest):
-            other = next(o for o in live if load_order(o)['slug'] == order['slug'])
-            sys.exit(f'{oid} and {other} have the same slug ({order["slug"]}), so one gift would replace the other. '
-                     f'Give one a new slug and password in its order.json (if neither has been delivered), and build it again.')
-        os.makedirs(dest)
-        shutil.copy(page, os.path.join(dest, 'index.html'))
-        live.append(oid)
-    print(f'site: {len(live)} live gifts {live}' + (f', {len(expired)} expired and left out {expired}' if expired else ''))
+        f.write('/order/*\n  X-Robots-Tag: noindex\n  Cache-Control: no-cache\n'
+                '/landing/*\n  Cache-Control: public, max-age=3600\n'
+                '/media/*\n  Cache-Control: public, max-age=86400\n')
+    print('site: landing page, order form, privacy note (gifts go online on their own: gift.py publish)')
     if args.dry_run:
         print(f'dry run: the site is in {SITE}, not deployed')
         return
     wrangler = shutil.which('wrangler') or shutil.which('wrangler.cmd')
     cmd = [wrangler or 'npx', *([] if wrangler else ['wrangler']), 'pages', 'deploy', SITE,
            '--project-name', config['project'], '--branch', 'main', '--commit-dirty=true']
-    # run from the repo, so the order function (functions/) and the R2 binding
+    # run from the repo, so the functions (functions/) and the R2 bindings
     # (wrangler.toml) go up with the site
     # the Cloudflare account to use, when the login can reach more than one
     env = {**os.environ, **({'CLOUDFLARE_ACCOUNT_ID': config['account_id']} if config.get('account_id') else {})}
@@ -733,7 +843,18 @@ def main():
     s.add_argument('--online', action='store_true', help='the encrypted online copy (asks for the password)')
     s.add_argument('--auto', action='store_true', help='autopilot: plays itself through')
     s.add_argument('--desktop', action='store_true', help='the desktop build instead of the browser')
-    s = sub.add_parser('deploy', help='publish all live gifts to Cloudflare Pages')
+    s = sub.add_parser('publish', help='put one gift (or several) online, without touching the others')
+    s.add_argument('ids', nargs='*')
+    s.add_argument('--all', action='store_true', help='every built gift still within its time online (a restore)')
+    s.add_argument('--replace', action='store_true', help="take over a link that belongs to another order's id")
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('unpublish', help='take one gift offline')
+    s.add_argument('id', help="the order id (or, with --slug, the gift link's slug)")
+    s.add_argument('--slug', action='store_true', help='id is a slug, for a gift with no order folder')
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('gifts', help='list the gifts online, next to the orders here')
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('deploy', help='publish the site: landing page, order form, privacy note (not gifts)')
     s.add_argument('--dry-run', action='store_true', help='build site/ but do not upload it')
     s = sub.add_parser('fetch', help='download new or changed orders from the order form')
     s.add_argument('--url', help='the site (default: the url in tools/deploy.json), e.g. http://127.0.0.1:8788 locally')
@@ -744,6 +865,7 @@ def main():
     s.add_argument('--force', action='store_true', help='replace an existing key pair (old orders become unreadable)')
     args = p.parse_args()
     {'import': cmd_import, 'build': cmd_build, 'play': cmd_play, 'deploy': cmd_deploy,
+     'publish': cmd_publish, 'unpublish': cmd_unpublish, 'gifts': cmd_gifts,
      'fetch': cmd_fetch, 'lock': cmd_lock, 'keys': cmd_keys}[args.cmd](args)
 
 

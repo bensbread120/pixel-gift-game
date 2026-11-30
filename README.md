@@ -37,10 +37,10 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
    ```
    The first build lays out the gift's village and keeps it in `orders/<id>/village.json`; later builds use it again, so fixing a typo never moves the map (see *The village*). Output in `orders/<id>/delivery/`: `<Title>.html` (the offline copy: one file that opens from disk, no password), `online.html` (the same, encrypted), `card.png` (a printable A6 card with a QR code that opens the game already unlocked) and `message.txt` (the Etsy delivery message).
 4. **Play it through** before delivering: `gift.py play <id> --auto` (autopilot), `--online` for the password page, `--desktop` for the native build.
-5. **Deploy**: `gift.py deploy` publishes every gift that's still within its two years, the order form and the privacy note to Cloudflare Pages (see *Deploying*).
+5. **Publish it**: `gift.py publish <id>` puts that one gift online at its link, and nothing else on the site changes (see *Publishing gifts*). It refuses a gift whose `order.json` changed after the build, or that was built for another address.
 6. **Deliver** through Etsy Messages (so Etsy has a record): send `message.txt` with the offline copy and the card attached. Then delete the buyer's photos (`orders/<id>/photos/`).
 
-`orders/` and `site/` hold buyers' names, words and photos, so they're never committed. Back them up somewhere private: the password and link of every live gift are in `orders/<id>/order.json`.
+`orders/` holds buyers' names, words and photos, so it's never committed. Back it up somewhere private: the password and link of every live gift are in `orders/<id>/order.json`, and `gift.py publish --all` puts every gift back online from it.
 
 **What a buyer can choose** is in `tools/looks.py`. For each person: a hairstyle (12, or bald), clothes (jumper, dress, hoodie, shirt, coat, Christmas jumper), extras (beard, glasses, beanie, Santa hat), and colours for skin (light, brown, deep), hair (8), top (10) and trousers (5). Every colour comes from the game's palette (see *The palette*), so a custom `#rrggbb` is mapped to the nearest choice, and names from before the palette still import (porcelain and medium become light, tan becomes brown, grey trousers become beige, a grey dog becomes turquoise). Any look works for either person, so nothing asks about gender. For the pet: dog or cat, and a coat. In `order.json` these are each person's `hairstyle`, `clothes`, `extras` (a list, or comma-separated), `skin`, `hair`, `outfit` (the top's colour) and `trousers`, and the pet's `kind` and `coat`. A person without `hairstyle` or `clothes` (orders from before v2) gets their role's old look: the player long wavy hair and a dress, the partner short hair and a jumper. The order form offers all of these, with a picture of each (see *The order form*). Text limits (what fits on screen) are `LIMITS` in `tools/gift.py`, also mirrored in the form.
 
@@ -66,8 +66,9 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
 - **`art-src/sprites/`** holds hand-edited sprites that replace the generated ones (see below); it's empty now. **`art-src/sprites-v1/`** keeps the hand-edited trees and fountain from the original anniversary art (16 px, but not in the palette), unused.
 - **`assets/gift.txt`**: the placeholder gift's names and words. Each order gets its own, written by `tools/gift.py`.
 - **`web/shell.html`** is the page wrapped around the web build. It also holds the password gate and writes a gift's assets into the game's filesystem.
-- **`web/order/`** is the buyer's order form: `index.html`, and `crypto.js`, which encrypts an order in the browser. **`web/privacy.html`** is the privacy note, **`web/site-index.html`** the site's front page.
-- **`functions/api/[[route]].js`** is the site's order function (a Cloudflare Pages Function): it keeps orders in R2 and hands them to `gift.py fetch`. **`wrangler.toml`** names the Pages project and its R2 bucket.
+- **`web/order/`** is the buyer's order form: `index.html`, and `crypto.js`, which encrypts an order in the browser. **`web/privacy.html`** is the privacy note. **`web/site/`** is the landing page (`index.html`, `landing.js` for the parade and the timelapse tabs), the shared bar and footer (`site.css`, used by every page) and `media/`, the timelapses.
+- **`functions/api/[[route]].js`** is the site's order function (a Cloudflare Pages Function): it keeps orders in R2 and hands them to `gift.py fetch`, and takes gifts from `gift.py publish`. **`functions/g/[[path]].js`** serves each gift from R2. **`wrangler.toml`** names the Pages project and its two R2 buckets.
+- **`tools/site_landing.py`** draws the landing page's parade from the game's art (at deploy). **`tools/make_timelapse.py`** (with `tools/capture_frames.mjs`) records a sample gift on autopilot for the landing page.
 - **`tools/order_site.py`** is the order form's side of the tools: its keys, its choices and pictures (written at deploy), opening orders.
 - **`tools/gift.py`** turns an order into a delivered gift (see *Making a gift*). `tools/looks.py` has the choices a buyer can make.
 
@@ -254,35 +255,59 @@ The buyer pays on Etsy for a package (Basic, or With photos: the Etsy variations
 - **Secrets stay off the repo.** The private key and admin token are in `~/.pixel-gift/` (`gift.py keys` makes them; **back up the private key**: without it no order can be opened). The public key is `tools/order-key.pub.pem`, committed, since it's on the form for anyone to see. The passphrase, admin token and Turnstile secret are the site's secrets (below).
 - **Later:** the function could check each order number against the shop's Etsy orders itself (Etsy's API lets an app read its own shop's orders, scope `transactions_r`) and read the package from the order, so the passphrase could go. Etsy's API can't send messages, so delivery stays by hand.
 
-**Trying it locally:** make test keys somewhere else (`PIXEL_GIFT_KEYS=<folder>` makes every command use that folder instead of `~/.pixel-gift/`, including the public key), `gift.py deploy --dry-run` to build `site/`, put `ORDER_PASSPHRASE=...` and `ADMIN_TOKEN=...` in `.dev.vars` (not committed), then `npx wrangler pages dev site --port 8788` runs the site with the order function and a local R2. Fill in the form at `http://127.0.0.1:8788/order/`, then `gift.py fetch --url http://127.0.0.1:8788`. Delete the test order from `orders/` afterwards, or the next deploy publishes it.
+**Trying it locally:** make test keys somewhere else (`PIXEL_GIFT_KEYS=<folder>` makes every command use that folder instead of `~/.pixel-gift/`, including the public key), `gift.py deploy --dry-run` to build `site/`, put `ORDER_PASSPHRASE=...` and `ADMIN_TOKEN=...` in `.dev.vars` (not committed), then `npx wrangler pages dev site --port 8788` runs the site with the order function and a local R2. Fill in the form at `http://127.0.0.1:8788/order/`, then `gift.py fetch --url http://127.0.0.1:8788`. Delete the test order from `orders/` afterwards. To try publishing too, `gift.py publish <id> --url http://127.0.0.1:8788` (the local R2 starts empty), then open `http://127.0.0.1:8788/g/<slug>/`.
 
 ## Deploying
 
-The site is on **Cloudflare Pages** (free plan, which allows commercial use; Vercel's free plan doesn't), project and address in `tools/deploy.json`. `tools/gift.py deploy` builds `site/` and uploads it with `wrangler pages deploy`, from the repo, so the order function and `wrangler.toml`'s R2 binding go with it:
+The site is on **Cloudflare Pages** (free plan, which allows commercial use; Vercel's free plan doesn't), project and address in `tools/deploy.json`. `tools/gift.py deploy` builds `site/` and uploads it with `wrangler pages deploy`, from the repo, so the functions and `wrangler.toml`'s R2 bindings go with it. **Gifts aren't part of a deploy**: each one is a file in R2, published on its own (below), so deploying never touches them.
 
 | Path | What |
 |---|---|
-| `/` | a short front page (`web/site-index.html`) |
+| `/` | the landing page (`web/site/`): the parade, the timelapses, how it works |
 | `/order/` | the order form, with its choices and pictures |
 | `/privacy/` | the privacy note (`web/privacy.html`) |
-| `/api/...` | the order function |
-| `/g/<slug>/` | one gift, encrypted, for each order still within its two years |
+| `/api/...` | the order function (and the admin side `gift.py` uses) |
+| `/g/<slug>/` | one gift, encrypted, served from R2 by `functions/g/[[path]].js` |
+
+**The landing page** is plain HTML, CSS and a little JavaScript, with no build step. `deploy` copies `web/site/` to the root and fills in the site's address. It adds the "Order on Etsy" buttons once `tools/deploy.json` has an `"etsy_url"` (until then the page says the shop opens soon). It also draws the parade from the game's current art (`tools/site_landing.py`: who walks is `CAST` there). The timelapses in `web/site/media/` are committed. Make them again after the art or story changes, from the sample gifts (needs Node and Chrome; a few minutes each):
+```bash
+tools/.venv/Scripts/python tools/make_timelapse.py sample-winter winter
+tools/.venv/Scripts/python tools/make_timelapse.py sample-summer summer
+```
+They're animated WebP (about 0.5 MB each): they play like muted, looping video in every current browser and need no video encoder. Each comes with a still frame for people who turn motion off.
+
+## Publishing gifts
+
+```bash
+tools/.venv/Scripts/python tools/gift.py publish <id>       # put one gift online (again, after a rebuild)
+tools/.venv/Scripts/python tools/gift.py gifts              # what's online, next to the orders here
+tools/.venv/Scripts/python tools/gift.py unpublish <id>     # take one offline
+tools/.venv/Scripts/python tools/gift.py publish --all      # every built gift still within its two years (a restore)
+```
+
+`publish` uploads `orders/<id>/delivery/online.html` to the `GIFTS` bucket as `gifts/<slug>.html`, through the order function's admin side (with the admin token, like `fetch`), with the order's id and `online_until` date. Only that file changes, so a mistake can't take other gifts down. It refuses to publish:
+- a gift whose `order.json` changed after its build,
+- one built for another address (the card's QR code wouldn't match),
+- one whose slug another order here shares,
+- and the function refuses a link that's already published for a different order (`--replace` takes it over).
+
+After `online_until` the link shows a "time online is up" page (410) instead of the gift. `gift.py gifts` lists these, along with anything online that has no order folder here, and gifts rebuilt since they were published.
 
 **How the password works:** there's no server code. Each gift's page holds its assets encrypted with AES-GCM, with a key made from the password (PBKDF2-SHA256, 300,000 rounds). The page asks for the password and decrypts in the browser, so Cloudflare only ever stores ciphertext, and the same file works on any static host. The slug is random (10 characters), so a gift can't be found without its link, and `robots.txt` and `X-Robots-Tag` keep gifts out of search engines. The QR code on the card carries the password after `#`, which browsers never send to the server, so scanning opens the game straight away. A correct password is remembered on that device.
 
 The passwords are two words and a number, chosen to be easy to type on a phone. That's enough on top of a secret link for a gift, but not for anything sensitive.
 
-**Every deploy is the whole site:** Pages replaces the previous deploy, so `deploy` always rebuilds `site/` from every order in `orders/`. Keep `orders/` (it's not in git). Gifts past their `online_until` date are left out at the next deploy.
+**A deploy replaces the site, not the gifts:** Pages swaps in the new landing page, form and functions (and keeps old deploys for rollback in the dashboard). Gifts stay in R2 as they are. Keep `orders/` backed up (it's not in git): it's what every gift is rebuilt from.
 
 **First time:**
 
 1. `npx wrangler login`, then `npx wrangler pages project create <name> --production-branch main`, and put the name and its `https://<name>.pages.dev` address in `tools/deploy.json` (and the name in `wrangler.toml`) before building any orders (the address goes into each card's QR code).
-2. The order store: switch R2 on first (dashboard, Storage & databases, R2, Overview: a checkout for the R2 subscription, free within its allowance; it has no hard spending cap), then `npx wrangler r2 bucket create pixel-gift-orders` (the name in `wrangler.toml`).
+2. The stores: switch R2 on first (dashboard, Storage & databases, R2, Overview: a checkout for the R2 subscription, free within its allowance; it has no hard spending cap), then `npx wrangler r2 bucket create pixel-gift-orders` and `npx wrangler r2 bucket create pixel-gift-gifts` (the names in `wrangler.toml`).
    **On your own domain** (a subdomain, e.g. `gifts.example.com`, while the domain's main site stays where it is): after a first deploy, add the subdomain under the Pages project's *Custom domains* first, then add a CNAME record `gifts` pointing at `<name>.pages.dev` wherever the domain's DNS is managed (for a domain on Vercel's nameservers, Vercel's Domains page, or `vercel dns add example.com gifts CNAME <name>.pages.dev`). When Pages shows it as Active, put `https://gifts.example.com` in `tools/deploy.json` before building real orders, and add it to the Turnstile widget's hostnames.
 3. The order keys: `gift.py keys`. Back up `~/.pixel-gift/order-key.pem`, commit `tools/order-key.pub.pem`.
 4. The bot check: add a Turnstile widget for the site's address in the Cloudflare dashboard, and put its site key in `tools/deploy.json` as `"turnstile_site_key"`.
 5. The site's secrets: `npx wrangler pages secret put ORDER_PASSPHRASE --project-name <name>` (the passphrase `keys` suggested, or your own), the same for `ADMIN_TOKEN` (from `~/.pixel-gift/admin-token.txt`) and `TURNSTILE_SECRET`.
-6. Fill in the gaps in `web/privacy.html` (`deploy` warns while any are left), then `gift.py deploy`.
+6. Fill in the gaps in `web/privacy.html` (`deploy` warns while any are left), then `gift.py deploy`, then `gift.py publish <id>` for each gift.
 7. On Etsy: the shop's Message to Buyers (and the one for digital items) with the form's link, the passphrase and a "fill in by" date.
 
 ## Notes for adding content

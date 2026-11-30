@@ -12,3 +12,10 @@ compatibility_date = "2025-09-01"
 [[r2_buckets]]
 binding = "ORDERS"
 bucket_name = "pixel-gift-orders"
+
+# Published gifts, one file each (gifts/<slug>.html), served at /g/<slug>/ by
+# functions/g/[[path]].js. gift.py publish uploads one gift at a time through
+# the order function's admin side, so a deploy never touches them.
+[[r2_buckets]]
+binding = "GIFTS"
+bucket_name = "pixel-gift-gifts"
