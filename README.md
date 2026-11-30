@@ -66,9 +66,9 @@ One build of the game serves every gift. A gift is a folder of assets: the templ
 - **`art-src/sprites/`** holds hand-edited sprites that replace the generated ones (see below); it's empty now. **`art-src/sprites-v1/`** keeps the hand-edited trees and fountain from the original anniversary art (16 px, but not in the palette), unused.
 - **`assets/gift.txt`**: the placeholder gift's names and words. Each order gets its own, written by `tools/gift.py`.
 - **`web/shell.html`** is the page wrapped around the web build. It also holds the password gate and writes a gift's assets into the game's filesystem.
-- **`web/order/`** is the buyer's order form: `index.html`, and `crypto.js`, which encrypts an order in the browser. **`web/privacy.html`** is the privacy note. **`web/site/`** is the landing page (`index.html`, `landing.js` for the parade and the timelapse tabs), the shared bar and footer (`site.css`, used by every page) and `media/`, the timelapses.
+- **`web/order/`** is the buyer's order form: `index.html`, and `crypto.js`, which encrypts an order in the browser. **`web/privacy.html`** is the privacy note. **`web/site/`** is the landing page (`index.html`, `landing.js` for the parade and the montage), the shared bar and footer (`site.css`, used by every page) and `media/`, the montages.
 - **`functions/api/[[route]].js`** is the site's order function (a Cloudflare Pages Function): it keeps orders in R2 and hands them to `gift.py fetch`, and takes gifts from `gift.py publish`. **`functions/g/[[path]].js`** serves each gift from R2. **`wrangler.toml`** names the Pages project and its two R2 buckets.
-- **`tools/site_landing.py`** draws the landing page's parade from the game's art (at deploy). **`tools/make_timelapse.py`** (with `tools/capture_frames.mjs`) records a sample gift on autopilot for the landing page.
+- **`tools/site_landing.py`** draws the landing page's parade from the game's art (at deploy). **`tools/make_montage.py`** (with `tools/capture_clip.mjs`) records short clips of a sample gift and cuts them into a video, for the Etsy listing and the landing page.
 - **`tools/order_site.py`** is the order form's side of the tools: its keys, its choices and pictures (written at deploy), opening orders.
 - **`tools/gift.py`** turns an order into a delivered gift (see *Making a gift*). `tools/looks.py` has the choices a buyer can make.
 
@@ -263,18 +263,18 @@ The site is on **Cloudflare Pages** (free plan, which allows commercial use; Ver
 
 | Path | What |
 |---|---|
-| `/` | the landing page (`web/site/`): the parade, the timelapses, how it works |
+| `/` | the landing page (`web/site/`): the parade, the montages, how it works |
 | `/order/` | the order form, with its choices and pictures |
 | `/privacy/` | the privacy note (`web/privacy.html`) |
 | `/api/...` | the order function (and the admin side `gift.py` uses) |
 | `/g/<slug>/` | one gift, encrypted, served from R2 by `functions/g/[[path]].js` |
 
-**The landing page** is plain HTML, CSS and a little JavaScript, with no build step. `deploy` copies `web/site/` to the root and fills in the site's address. It adds the "Order on Etsy" buttons once `tools/deploy.json` has an `"etsy_url"` (until then the page says the shop opens soon). It also draws the parade from the game's current art (`tools/site_landing.py`: who walks is `CAST` there). The timelapses in `web/site/media/` are committed. Make them again after the art or story changes, from the sample gifts (needs Node and Chrome; a few minutes each):
+**The landing page** is plain HTML, CSS and a little JavaScript, with no build step. `deploy` copies `web/site/` to the root and fills in the site's address. It adds the "Order on Etsy" buttons once `tools/deploy.json` has an `"etsy_url"` (until then the page says the shop opens soon). It also draws the parade from the game's current art (`tools/site_landing.py`: who walks is `CAST` there). The montages in `web/site/media/` are committed. Each is a few short clips of a sample gift at real speed, cross-faded, stopping short of the ending so the gift keeps its surprises. The same run makes the Etsy listing video. Make them again after the art or story changes (needs Node and Chrome; about seven minutes each):
 ```bash
-tools/.venv/Scripts/python tools/make_timelapse.py sample-winter winter
-tools/.venv/Scripts/python tools/make_timelapse.py sample-summer summer
+tools/.venv/Scripts/python tools/make_montage.py winter
+tools/.venv/Scripts/python tools/make_montage.py summer
 ```
-They're animated WebP (about 0.5 MB each): they play like muted, looping video in every current browser and need no video encoder. Each comes with a still frame for people who turn motion off.
+Each writes `web/site/media/montage-<name>.mp4` (768x576, about 1 MB), its poster `still-<name>.png`, and `listing/etsy-<name>.mp4` (1536x1152, for Etsy, which takes 5 to 15 seconds; `listing/` isn't committed). Which moments it shows is `MONTAGES` in the script, as times into the play-through; when the art, story or sample orders change, those move, and `make_montage.py survey sample-winter` writes contact sheets to pick them again. The clips are recorded on a stand-in clock, frame by frame, so they're smooth and the same every time; ffmpeg comes with `imageio-ffmpeg` in `tools/requirements.txt`. The page plays the video muted and looping while it's on screen; with motion turned off it waits with its controls showing.
 
 ## Publishing gifts
 

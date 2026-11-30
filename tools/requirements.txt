@@ -1,3 +1,4 @@
 pillow
 cryptography
 qrcode
+imageio-ffmpeg

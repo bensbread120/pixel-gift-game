@@ -100,3 +100,6 @@ orders/
 .dev.vars
 .wrangler/
 node_modules/
+
+# The Etsy listing video (tools/make_montage.py makes it again)
+/listing/

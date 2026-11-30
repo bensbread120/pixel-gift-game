@@ -1,26 +1,52 @@
 // The landing page: the character parade (art and layout from
 // landing/cast.json, written by tools/site_landing.py at deploy) and the
-// timelapse's village tabs.
+// montage: its village tabs, and playing it while it's on screen.
 (function () {
   'use strict';
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // --- the timelapse's tabs ---------------------------------------------------
+  // --- the montage ----------------------------------------------------------------
+  // Without JavaScript, or with motion turned off, it waits with its controls
+  // showing; otherwise it plays, muted and looping, only while it's on screen
+  // (so it isn't downloaded until someone scrolls to it).
+  var video = document.getElementById('film-video');
   var films = {
-    winter: { alt: 'The snowy village gift playing: the couple and their cat walk through the snow past each memory.',
+    winter: { label: video ? video.getAttribute('aria-label') : '',
               cap: document.getElementById('film-cap') ? document.getElementById('film-cap').textContent : '' },
-    summer: { alt: 'The summer village gift playing: the couple and their dog walk the trail past each memory to a picnic.',
-              cap: 'The summer village, ending in a picnic, sped up the same way.' }
+    summer: { label: 'Clips from the summer village gift: the title card, the dog waking Jordan up, a memory card at the fountain, the bridge over the stream, and a sleeping dragon.',
+              cap: 'The summer village: a wake-up call, a memory at the fountain, and a dragon fast asleep.' }
   };
+  var inView = false;
+  function play() {
+    if (!video || reduce || !inView) return;
+    var p = video.play();
+    // a browser can still refuse (low-power mode, say): then show the controls.
+    // (A play cut short by pause() or a new src fails too, harmlessly.)
+    if (p && p.catch) p.catch(function (e) { if (e && e.name === 'NotAllowedError') video.controls = true; });
+  }
+  if (video && !reduce) {
+    video.controls = false;
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) {
+        inView = entries[0].isIntersecting;
+        if (inView) play(); else video.pause();
+      }, { threshold: 0.25 }).observe(video);
+    } else {
+      inView = true;
+      play();
+    }
+  }
   var tabs = document.querySelectorAll('[data-film]');
   for (var i = 0; i < tabs.length; i++) {
     tabs[i].addEventListener('click', function () {
       var which = this.getAttribute('data-film');
       for (var j = 0; j < tabs.length; j++) tabs[j].setAttribute('aria-selected', tabs[j] === this ? 'true' : 'false');
-      var anim = document.getElementById('film-anim'), still = document.getElementById('film-still');
-      anim.srcset = '/media/timelapse-' + which + '.webp';
-      still.src = '/media/still-' + which + '.png';
-      still.alt = films[which].alt;
+      if (video) {
+        video.poster = '/media/still-' + which + '.png';
+        video.src = '/media/montage-' + which + '.mp4';
+        video.setAttribute('aria-label', films[which].label);
+        play();
+      }
       document.getElementById('film-cap').textContent = films[which].cap;
       document.getElementById('film').setAttribute('aria-labelledby', this.id);
     });
