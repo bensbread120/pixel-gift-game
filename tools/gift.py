@@ -5,10 +5,12 @@
     tools/.venv/Scripts/python tools/gift.py build <id>            art, pages, card, delivery message
     tools/.venv/Scripts/python tools/gift.py play <id> [--online]  play it in the browser (autopilot with --auto)
     tools/.venv/Scripts/python tools/gift.py publish <id>          put one gift online (no other gift changes)
+    tools/.venv/Scripts/python tools/gift.py done <id>             after delivery: keep the cards, delete the photos
     tools/.venv/Scripts/python tools/gift.py unpublish <id>        take one gift offline
     tools/.venv/Scripts/python tools/gift.py gifts                 what's online, next to the orders here
     tools/.venv/Scripts/python tools/gift.py deploy                publish the site: landing page, order form, privacy note
     tools/.venv/Scripts/python tools/gift.py keys                  the order form's keys (once; see order_site.py)
+    tools/.venv/Scripts/python tools/gift.py alerts [--test]       a phone alert when an order form comes in
     tools/.venv/Scripts/python tools/gift.py import <pasted.txt>   an order as text (the old form) -> orders/<id>/
 
 The buyer pays on Etsy, then fills in the order form (web/order/index.html, at
@@ -29,7 +31,9 @@ orders/ and site/ hold buyers' names, words and photos, so neither is
 committed. Each order gets:
 
     orders/<id>/order.json      the order; edit and rebuild to fix anything
-    orders/<id>/photos/         buyer photos (delete after delivery)
+    orders/<id>/photos/         buyer photos (`done` deletes them after delivery)
+    orders/<id>/cards/          the photos' pixel-art memory cards, kept by `done`:
+                                builds use them once the photos are gone
     orders/<id>/assets/         the game's assets for this gift (generated)
     orders/<id>/village.json    the gift's village, as first generated: later builds
                                 use it again, so the map never changes (delete it, or
@@ -466,8 +470,16 @@ def make_assets(order, text, folder):
                       keep_village=os.path.join(folder, 'village.json'))
     write_gift_txt(text, os.path.join(assets, 'gift.txt'))
     write_story_txt(order, text, os.path.join(assets, 'story.txt'))
-    have = [f for f in os.listdir(photos) if f.startswith('memory')] if os.path.isdir(photos) else []
-    return assets, have
+    have = {os.path.splitext(f)[0] for f in os.listdir(photos) if f.startswith('memory')} if os.path.isdir(photos) else set()
+    # after `done` the photos are gone: their pixel-art cards stand in for them
+    cards = os.path.join(folder, 'cards')
+    for f in sorted(os.listdir(cards)) if os.path.isdir(cards) else []:
+        name = os.path.splitext(f)[0]
+        if f.endswith('.png') and name not in have and os.path.exists(os.path.join(assets, 'memories', f)):
+            shutil.copy(os.path.join(cards, f), os.path.join(assets, 'memories', f))
+            have.add(name)
+            print(f'  {name}: the card kept by gift.py done (the photo is deleted)')
+    return assets, sorted(have)
 
 
 def collect(assets):
@@ -734,6 +746,78 @@ def cmd_unpublish(args):
     print(f'{args.id}: taken offline ({slug})' if out.get('removed') else f'{args.id}: was not online ({slug})')
 
 
+def cmd_done(args):
+    """After delivery: keep the photos' pixel-art cards, delete the photos here,
+    and delete the order's envelope from the site (it holds the photos too),
+    keeping its lock so the order number can't send another. Run it again if
+    the site step fails; what's already done is skipped."""
+    order = load_order(args.id)
+    folder = os.path.join(ORDERS, args.id)
+    photos = os.path.join(folder, 'photos')
+    have = sorted(f for f in os.listdir(photos) if f.startswith('memory')) if os.path.isdir(photos) else []
+    if have:
+        if not os.path.exists(os.path.join(folder, 'delivery', 'online.html')):
+            sys.exit(f'{args.id} is not built yet: build, play, publish and deliver it first')
+        memories = os.path.join(folder, 'assets', 'memories')
+        keep = []
+        for f in have:
+            name = os.path.splitext(f)[0]
+            card = os.path.join(memories, name + '.png')
+            if not os.path.exists(card) or os.path.getmtime(card) < os.path.getmtime(os.path.join(photos, f)):
+                sys.exit(f'{name}: its card is older than its photo, so the gift was built before this photo '
+                         f'came in. Build it again (gift.py build {args.id}), check it, then run done.')
+            keep.append((name, card))
+        cards = os.path.join(folder, 'cards')
+        os.makedirs(cards, exist_ok=True)
+        for name, card in keep:
+            shutil.copy2(card, os.path.join(cards, name + '.png'))
+        shutil.rmtree(photos)
+        print(f'  {args.id}: kept {len(keep)} card(s) in {os.path.relpath(cards, ROOT)}, deleted {len(have)} photo(s)')
+    else:
+        print(f'  {args.id}: no photos here')
+    if order.get('etsy_order'):
+        sys.path.insert(0, TOOLS)
+        import order_site
+        out = order_site.admin(args.url or site_config()['url'], 'DELETE', f'orders/{order["etsy_order"]}')
+        gone = 'deleted the order from the site' if out.get('removed') else 'the order was already gone from the site'
+        print(f'  {args.id}: {gone}' + (', still locked' if out.get('locked') else ''))
+    with open(os.path.join(folder, 'done.txt'), 'w', encoding='utf-8') as f:
+        f.write(f'{dt.date.today().isoformat()}: photos deleted after delivery (gift.py done)\n')
+
+
+def cmd_alerts(args):
+    """A phone alert when an order form comes in, through ntfy (ntfy.sh: free,
+    no account; its app is on Android and iOS). The site's function posts to
+    the ALERT_URL secret. A topic's name is all it takes to read it, so it's
+    long and random, and the alert says nothing about the order anyway."""
+    sys.path.insert(0, TOOLS)
+    import order_site
+    if args.test:
+        out = order_site.admin(args.url or site_config()['url'], 'POST', 'alert')
+        if not out.get('sent'):
+            sys.exit(f'not sent after {out.get("attempts", 1)} tries: {out.get("status", "")} {out.get("why") or ""}'
+                     + ('\n(429 is ntfy.sh\'s rate limit, which without a token counts Cloudflare\'s shared IPs: '
+                        'set ALERT_TOKEN, see gift.py alerts)' if out.get('status') == 429 else ''))
+        tries = out.get('attempts', 1)
+        print('sent: a test alert should be on your phone now' + (f' (after {tries} tries)' if tries > 1 else ''))
+        return
+    topic = 'pixel-gift-' + ''.join(secrets.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(24))
+    config = site_config()
+    print(f"""a new topic for order alerts (or keep the one you have):  {topic}
+
+1. On your phone, install the ntfy app and subscribe to that topic (server ntfy.sh).
+2. Give the site its address, in PowerShell:
+     $env:CLOUDFLARE_ACCOUNT_ID = "{config.get('account_id', '<your account id>')}"
+     npx wrangler pages secret put ALERT_URL --project-name {config['project']}
+   and paste:  https://ntfy.sh/{topic}
+3. So alerts don't hit ntfy.sh's rate limit (429): make a free account at ntfy.sh, create an
+   access token (Account, Access tokens), and give it to the site the same way:
+     npx wrangler pages secret put ALERT_TOKEN --project-name {config['project']}
+   Without a token, ntfy.sh counts requests by IP, and Cloudflare's IPs are shared.
+4. gift.py deploy (Pages may only pick up a new secret with a new deployment).
+5. gift.py alerts --test""")
+
+
 def cmd_gifts(args):
     """What's online, next to what's here."""
     sys.path.insert(0, TOOLS)
@@ -852,6 +936,12 @@ def main():
     s.add_argument('id', help="the order id (or, with --slug, the gift link's slug)")
     s.add_argument('--slug', action='store_true', help='id is a slug, for a gift with no order folder')
     s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('done', help='after delivery: keep the cards, delete the photos here and the order on the site')
+    s.add_argument('id')
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('alerts', help='set up a phone alert for new order forms (--test sends one)')
+    s.add_argument('--test', action='store_true', help='ask the site to send a test alert')
+    s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
     s = sub.add_parser('gifts', help='list the gifts online, next to the orders here')
     s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
     s = sub.add_parser('deploy', help='publish the site: landing page, order form, privacy note (not gifts)')
@@ -865,7 +955,7 @@ def main():
     s.add_argument('--force', action='store_true', help='replace an existing key pair (old orders become unreadable)')
     args = p.parse_args()
     {'import': cmd_import, 'build': cmd_build, 'play': cmd_play, 'deploy': cmd_deploy,
-     'publish': cmd_publish, 'unpublish': cmd_unpublish, 'gifts': cmd_gifts,
+     'publish': cmd_publish, 'unpublish': cmd_unpublish, 'gifts': cmd_gifts, 'done': cmd_done, 'alerts': cmd_alerts,
      'fetch': cmd_fetch, 'lock': cmd_lock, 'keys': cmd_keys}[args.cmd](args)
 
 
