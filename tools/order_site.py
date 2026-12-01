@@ -131,12 +131,15 @@ def _hex(rgba):
 
 
 def _save(img, path, pad=1):
+    """img cropped to what's drawn, with `pad` clear pixels round it. Returns
+    where the saved picture's top-left was in img."""
     from PIL import Image
     box = img.getbbox()
     img = img.crop(box)
     out = Image.new('RGBA', (img.width + 2 * pad, img.height + 2 * pad), (0, 0, 0, 0))
     out.alpha_composite(img, (pad, pad))
     out.save(path)
+    return [box[0] - pad, box[1] - pad]
 
 
 def _first_frame(strip, frames):
@@ -148,8 +151,11 @@ def write_options(out_dir, limits, turnstile_site_key=None):
     """The form's choices (options.js) and a picture of each look, pet and
     landmark (img/), all from the game's files: looks.py, people.py, pets.py,
     content/landmarks/ and the themes. Pictures are at art scale; the form
-    shows them big with pixelated scaling."""
+    shows them big with pixelated scaling. Also the live preview's art
+    (form_preview.py): `preview`, every part of a person, and `scene`, the
+    backdrop for everyone together."""
     sys.path.insert(0, TOOLS)
+    import form_preview
     import landmarks
     import looks
     import make_maps
@@ -188,9 +194,12 @@ def write_options(out_dir, limits, turnstile_site_key=None):
         opts = {}
         for name, pair in coats.items():
             sp = pets.sprites(kind, pair)
-            _save(sp['pet_stand_down'][0], os.path.join(img_dir, f'pet-{kind}-{slug(name)}.png'))
+            stand = sp['pet_stand_down'][0]
+            at = _save(stand, os.path.join(img_dir, f'pet-{kind}-{slug(name)}.png'))
+            # at and frame: where the picture sits in the standing sprite, for
+            # the form's scene of everyone together
             opts[name] = {'colours': [_hex(looks._base(pair[0])), _hex(looks._base(pair[1]))],
-                          'img': f'img/pet-{kind}-{slug(name)}.png'}
+                          'img': f'img/pet-{kind}-{slug(name)}.png', 'at': at, 'frame': list(stand.size)}
         pet_opts[kind] = opts
 
     themes, marks = [], []
@@ -230,6 +239,8 @@ def write_options(out_dir, limits, turnstile_site_key=None):
         'colours': colours,
         'pets': pet_opts,
         'pronouns': [{'id': i, 'label': l} for i, l in PRONOUNS],
+        'preview': form_preview.parts(),
+        'scene': form_preview.write_scenes(img_dir, tiles.THEMES),
         'defaults': {
             'hero': {**looks.HERO_DEFAULTS, 'skin': 'light', 'hair': 'ginger', 'outfit': 'pink'},
             'partner': {**looks.PARTNER_DEFAULTS, 'skin': 'light', 'hair': 'light brown', 'outfit': 'blue'},

@@ -99,6 +99,34 @@
     .check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; margin: 12px 0; }
     .check input { margin-top: 4px; }
     #status { font-size: 14px; margin-top: 8px; min-height: 1.4em; }
+
+    /* the live preview (preview.js): each person beside their choices, walking
+       on the spot, and everyone together near the end. Canvases are at art
+       scale and scaled up here by whole numbers, so the pixels stay square. */
+    .person.has-look { display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 0 20px; align-items: start; }
+    .person.has-look > .fields { grid-column: 1; grid-row: 1; min-width: 0; }
+    .person.has-look > .look { grid-column: 2; grid-row: 1; position: sticky; top: calc(var(--nav-h, 0px) + 12px); }
+    .look { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .look canvas { display: block; width: 128px; height: 160px; image-rendering: pixelated; border-radius: 10px; border: 1.5px solid var(--line); background: var(--tile); cursor: pointer; }
+    .look-side { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
+    .look-name { font-weight: 600; font-size: 14px; text-align: center; overflow-wrap: anywhere; }
+    .turn { display: flex; gap: 6px; }
+    .turn button { padding: 2px 12px; font-size: 13px; line-height: 1.6; }
+    @media (max-width: 640px) {
+      /* a bar across the top of the section that stays in view while scrolling its choices */
+      .person.has-look { display: block; }
+      .person.has-look > .look {
+        position: sticky; top: var(--nav-h, 0px); z-index: 5; flex-direction: row; gap: 14px;
+        margin: -20px -20px 14px; padding: 10px 20px; background: var(--card);
+        border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0;
+      }
+      .look canvas { width: 64px; height: 80px; border-radius: 8px; }
+      .look-side { align-items: flex-start; }
+      .look-name { text-align: left; }
+    }
+    .scene { display: flex; justify-content: center; margin-top: 8px; }
+    .scene canvas { display: block; image-rendering: pixelated; border-radius: 8px; }
+    .scene-names { text-align: center; color: var(--muted); font-size: 14px; margin: 10px 0 0; }
   </style>
 </head>
 <body>
@@ -195,6 +223,13 @@
       <div class="count"></div>
     </section>
 
+    <section id="together" hidden>
+      <h2>Everyone together</h2>
+      <p class="hint">How they'll look in the game, outside the player's cottage where the walk begins. Change anything above and it changes here too.</p>
+      <div class="scene"><canvas role="img"></canvas></div>
+      <p class="scene-names"></p>
+    </section>
+
     <section>
       <h2>Send it to me</h2>
       <label class="check"><input type="checkbox" id="consent" name="consent">
@@ -219,6 +254,7 @@
 
 <script src="options.js"></script>
 <script src="crypto.js"></script>
+<script src="preview.js"></script>
 <script>
 (function () {
   var O = window.ORDER_OPTIONS;
@@ -271,9 +307,16 @@
     hero: ['The player', 'The person the gift is for. Their pet wakes them up and leads them through a village full of your memories.', 'Their name'],
     partner: ['You', "You're waiting at the end of the walk with a picnic.", 'Your name'],
   };
+  var G = window.GiftPreview;   // the live preview, when options.js has its art
   Object.keys(PEOPLE).forEach(function (role) {
     var s = document.getElementById(role), t = PEOPLE[role];
-    s.innerHTML =
+    if (G) s.classList.add('person', 'has-look');
+    s.innerHTML = (G ?
+      '<div class="look"><canvas role="img" title="Tap to turn them round"></canvas><div class="look-side">' +
+      '<div class="look-name"></div><div class="turn">' +
+      '<button type="button" class="secondary" data-turn="-1" aria-label="Turn them to face left">&#9664;</button>' +
+      '<button type="button" class="secondary" data-turn="1" aria-label="Turn them to face right">&#9654;</button>' +
+      '</div></div></div><div class="fields">' : '') +
       '<h2>' + t[0] + '</h2><p class="hint">' + t[1] + '</p>' +
       '<div class="row"><div><label class="field" for="' + role + '_name">' + t[2] + '</label>' +
       '<input type="text" id="' + role + '_name" name="' + role + '_name" data-limit="name"><div class="count"></div></div>' +
@@ -285,7 +328,8 @@
       '<h3>Clothes</h3><div class="choices tiles" data-group="' + role + '_clothes"></div>' +
       '<h3>Top colour</h3><div class="choices" data-group="' + role + '_outfit"></div>' +
       '<h3>Trousers <span class="field-hint">(or tights)</span></h3><div class="choices" data-group="' + role + '_trousers"></div>' +
-      '<h3>Extras <span class="field-hint">(any you like)</span></h3><div class="choices tiles" data-group="' + role + '_extras"></div>';
+      '<h3>Extras <span class="field-hint">(any you like)</span></h3><div class="choices tiles" data-group="' + role + '_extras"></div>' +
+      (G ? '</div>' : '');
     var g = function (k) { return s.querySelector('[data-group="' + role + '_' + k + '"]'); };
     O.hairstyles.forEach(function (h) { g('hairstyle').appendChild(choice('radio', role + '_hairstyle', h.id, tile(h.img, h.id))); });
     O.clothes.forEach(function (c) { g('clothes').appendChild(choice('radio', role + '_clothes', c.id, tile(c.img, c.id))); });
@@ -449,6 +493,88 @@
   }
   form.querySelectorAll('[data-limit]').forEach(watchCount);
 
+  // --- the live preview ----------------------------------------------------------
+  // Each person walks on the spot beside their choices, and the picture tiles
+  // show them with each hairstyle, outfit or extra; everyone stands together
+  // near the end. All drawn by preview.js exactly as the game will draw them.
+  var stages = {}, scene = null;
+  function checked(name) {
+    return Array.prototype.map.call(form.querySelectorAll('input[name="' + name + '"]:checked'), function (i) { return i.value; });
+  }
+  function lookOf(role) {
+    return { hairstyle: value(role + '_hairstyle'), clothes: value(role + '_clothes'), extras: checked(role + '_extras'),
+             skin: value(role + '_skin'), hair: value(role + '_hair'), outfit: value(role + '_outfit'), trousers: value(role + '_trousers') };
+  }
+  function nameOf(role, fallback) { return one(document.getElementById(role + '_name').value) || fallback; }
+  function isHat(id) { return O.extras.some(function (x) { return x.id === id && x.hat; }); }
+  function describe(name, l) {
+    return name + ': ' + l.hairstyle + (l.hairstyle === 'bald' ? '' : ' ' + l.hair + ' hair') + ', ' + l.skin + ' skin, ' +
+      l.outfit + ' ' + l.clothes + ', ' + l.trousers + ' trousers' + (l.extras.length ? ', ' + l.extras.join(', ') : '');
+  }
+  function setSrc(img, url) { if (img && img.getAttribute('src') !== url) img.src = url; }
+  function tiles(role, look) {
+    var s = document.getElementById(role);
+    function each(group, make) {
+      s.querySelectorAll('input[name="' + role + '_' + group + '"]').forEach(function (i) {
+        setSrc(i.nextElementSibling.querySelector('img'), G.still(make(i.value)));
+      });
+    }
+    each('hairstyle', function (v) { return Object.assign({}, look, { hairstyle: v }); });
+    each('clothes', function (v) { return Object.assign({}, look, { clothes: v }); });
+    each('extras', function (v) {   // the look with this extra on (and no other hat, for a hat)
+      var ex = look.extras.filter(function (e) { return e !== v && !(isHat(v) && isHat(e)); });
+      return Object.assign({}, look, { extras: ex.concat([v]) });
+    });
+  }
+  var FALLBACK = { hero: 'The player', partner: 'You' };
+  function names() {
+    if (!G) return;
+    Object.keys(stages).forEach(function (role) {
+      var n = nameOf(role, FALLBACK[role]), box = document.getElementById(role);
+      box.querySelector('.look-name').textContent = n;
+      box.querySelector('.look canvas').setAttribute('aria-label', describe(n, lookOf(role)));
+    });
+    var hero = nameOf('hero', 'the player'), partner = nameOf('partner', 'you'), pet = nameOf('pet', 'the ' + (value('pet_kind') || 'pet'));
+    var p = document.querySelector('.scene-names');
+    p.textContent = '';
+    [[hero, ' on the left, '], [partner, ' on the right, and '], [pet, ' in front.']].forEach(function (bit) {
+      p.appendChild(el('b', {}, esc(bit[0]))); p.appendChild(document.createTextNode(bit[1]));
+    });
+    document.querySelector('.scene canvas').setAttribute('aria-label',
+      describe(hero, lookOf('hero')) + '. ' + describe(partner, lookOf('partner')) + '. ' + pet + ', the ' + value('pet_kind') + ', ' + value('pet_coat') + '.');
+  }
+  function refresh() {
+    if (!G) return;
+    var theme = value('theme') || O.themes[0].id;
+    Object.keys(stages).forEach(function (role) {
+      var look = lookOf(role);
+      stages[role].set(look, theme);
+      tiles(role, look);
+    });
+    var kind = value('pet_kind'), coat = O.pets[kind] && O.pets[kind][value('pet_coat')];
+    scene.set({ theme: theme, hero: lookOf('hero'), partner: lookOf('partner'),
+                pet: coat && { img: coat.img, at: coat.at || [0, 0], w: (coat.frame || [30, 24])[0], h: (coat.frame || [30, 24])[1] } });
+    names();
+  }
+  if (G) {
+    Object.keys(PEOPLE).forEach(function (role) {
+      var box = document.getElementById(role), stage = stages[role] = new G.Stage(box.querySelector('.look canvas'), role);
+      box.querySelector('.look canvas').addEventListener('click', function () { stage.turn(1); });
+      box.querySelectorAll('[data-turn]').forEach(function (b) {
+        b.addEventListener('click', function () { stage.turn(+b.dataset.turn); });
+      });
+    });
+    document.getElementById('together').hidden = false;
+    scene = new G.Scene(document.querySelector('.scene canvas'));
+    // the sticky previews sit just under the site's bar, however tall it wraps
+    var navHeight = function () {
+      var nav = document.querySelector('.sitenav');
+      document.documentElement.style.setProperty('--nav-h', (nav ? nav.offsetHeight : 0) + 'px');
+    };
+    navHeight();
+    window.addEventListener('resize', function () { navHeight(); scene.fit(); });
+  }
+
   // --- saving as they go -------------------------------------------------------
   function fields() {
     var data = {};
@@ -503,12 +629,17 @@
     if (n === 'count') memories();
     if (n === 'theme') landmarks();
     if (n === 'package') photoBoxes();
+    refresh();
     save();
   });
-  form.addEventListener('input', save);
+  form.addEventListener('input', function (e) {
+    if (/_name$/.test(e.target.name || '')) names();
+    save();
+  });
 
   memories();
   restore();
+  refresh();
 
   // --- has it been sent already? -------------------------------------------------
   var statusBox = document.getElementById('status');

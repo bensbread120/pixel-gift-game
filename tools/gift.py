@@ -883,10 +883,18 @@ def cmd_deploy(args):
     form = os.path.join(SITE, 'order')
     os.makedirs(form)
     shutil.copy(ORDER_FORM, os.path.join(form, 'index.html'))
-    shutil.copy(os.path.join(ROOT, 'web', 'order', 'crypto.js'), os.path.join(form, 'crypto.js'))
+    for js in ('crypto.js', 'preview.js'):
+        shutil.copy(os.path.join(ROOT, 'web', 'order', js), os.path.join(form, js))
     options = order_site.write_options(form, LIMITS, config.get('turnstile_site_key'))
     if not options['public_key']:
         print('  warning: no order key yet (gift.py keys), so the form cannot send orders')
+    # the form's live preview must draw exactly what a build will
+    import form_preview
+    samples = form_preview.all_samples()
+    if form_preview.check(options['preview'], samples):
+        sys.exit("the order form's preview no longer matches the game's people (see above): "
+                 'fix tools/form_preview.py before deploying')
+    print(f"order form: its preview matches the build on {len(samples)} sample looks")
     os.makedirs(os.path.join(SITE, 'privacy'))
     shutil.copy(PRIVACY, os.path.join(SITE, 'privacy', 'index.html'))
     with open(PRIVACY, encoding='utf-8') as f:
