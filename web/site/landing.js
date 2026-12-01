@@ -1,26 +1,52 @@
 // The landing page: the character parade (art and layout from
 // landing/cast.json, written by tools/site_landing.py at deploy) and the
-// timelapse's village tabs.
+// montage: its village tabs, and playing it while it's on screen.
 (function () {
   'use strict';
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // --- the timelapse's tabs ---------------------------------------------------
+  // --- the montage ----------------------------------------------------------------
+  // Without JavaScript, or with motion turned off, it waits with its controls
+  // showing; otherwise it plays, muted and looping, only while it's on screen
+  // (so it isn't downloaded until someone scrolls to it).
+  var video = document.getElementById('film-video');
   var films = {
-    winter: { alt: 'The snowy village gift playing: the couple and their cat walk through the snow past each memory.',
+    winter: { label: video ? video.getAttribute('aria-label') : '',
               cap: document.getElementById('film-cap') ? document.getElementById('film-cap').textContent : '' },
-    summer: { alt: 'The summer village gift playing: the couple and their dog walk the trail past each memory to a picnic.',
-              cap: 'The summer village, ending in a picnic, sped up the same way.' }
+    summer: { label: 'Clips from the summer village gift: the title card, the dog waking Jordan up, a memory card at the fountain, the bridge over the stream, and a sleeping dragon.',
+              cap: 'The summer village: a wake-up call, a memory at the fountain, and a dragon fast asleep.' }
   };
+  var inView = false;
+  function play() {
+    if (!video || reduce || !inView) return;
+    var p = video.play();
+    // a browser can still refuse (low-power mode, say): then show the controls.
+    // (A play cut short by pause() or a new src fails too, harmlessly.)
+    if (p && p.catch) p.catch(function (e) { if (e && e.name === 'NotAllowedError') video.controls = true; });
+  }
+  if (video && !reduce) {
+    video.controls = false;
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) {
+        inView = entries[0].isIntersecting;
+        if (inView) play(); else video.pause();
+      }, { threshold: 0.25 }).observe(video);
+    } else {
+      inView = true;
+      play();
+    }
+  }
   var tabs = document.querySelectorAll('[data-film]');
   for (var i = 0; i < tabs.length; i++) {
     tabs[i].addEventListener('click', function () {
       var which = this.getAttribute('data-film');
       for (var j = 0; j < tabs.length; j++) tabs[j].setAttribute('aria-selected', tabs[j] === this ? 'true' : 'false');
-      var anim = document.getElementById('film-anim'), still = document.getElementById('film-still');
-      anim.srcset = '/media/timelapse-' + which + '.webp';
-      still.src = '/media/still-' + which + '.png';
-      still.alt = films[which].alt;
+      if (video) {
+        video.poster = '/media/still-' + which + '.png';
+        video.src = '/media/montage-' + which + '.mp4';
+        video.setAttribute('aria-label', films[which].label);
+        play();
+      }
       document.getElementById('film-cap').textContent = films[which].cap;
       document.getElementById('film').setAttribute('aria-labelledby', this.id);
     });
@@ -29,8 +55,23 @@
   // --- the parade ---------------------------------------------------------------
   var band = document.getElementById('parade');
   if (!band || !window.fetch) return;
-  var SKY = 44;          // art pixels above the lawn, for tall props to stand up into
+  // art pixels above the lawn, for tall props to stand up into: at least this
+  // many, and more if the tallest prop or walker needs it (see fitSky)
+  var MIN_SKY = 44, sky = MIN_SKY;
   var info, scale = 0, walkers = [], props = [], ground, visible = true, start = 0;
+
+  // how far below the top of the lawn feet go: back-row props stand on the far
+  // lawn, front-row ones on the near lawn, walkers on the path
+  function propFoot(row) { return row === 'back' ? info.ground.tile - 2 : 3 * info.ground.tile - 2; }
+  function walkFoot() { return info.ground.tile + 13; }
+
+  // a sprite whose top would poke out above the band gets clipped, so the sky
+  // grows to fit the tallest one
+  function fitSky() {
+    sky = MIN_SKY;
+    props.forEach(function (p) { sky = Math.max(sky, p.h - propFoot(p.row)); });
+    walkers.forEach(function (w) { sky = Math.max(sky, w.h - walkFoot()); });
+  }
 
   function sprite(src, w, h, frames) {
     var el = document.createElement('div');
@@ -58,14 +99,13 @@
     if (s === scale) return;
     scale = s;
     var g = info.ground;
-    band.style.height = (SKY + g.h) * scale + 'px';
+    band.style.height = (sky + g.h) * scale + 'px';
     ground.style.height = g.h * scale + 'px';
     ground.style.backgroundSize = g.w * scale + 'px ' + g.h * scale + 'px';
     var width = band.clientWidth / scale;
     props.forEach(function (p) {
       size(p.el);
-      // back-row props stand on the far lawn, front-row ones on the near lawn
-      var foot = SKY + (p.row === 'back' ? g.tile - 2 : 3 * g.tile - 2);
+      var foot = sky + propFoot(p.row);
       var x = Math.round(p.at * width - p.w / 2);
       p.el.style.transform = 'translate(' + x * scale + 'px,' + (foot - p.h) * scale + 'px)';
       p.el.style.zIndex = p.row === 'back' ? 1 : 3;
@@ -78,7 +118,7 @@
   // where everyone is at time t (seconds): they walk right in a line, leave on
   // the right and come back in on the left
   function place(t) {
-    var width = band.clientWidth / scale, g = info.ground, walk = info.walk;
+    var width = band.clientWidth / scale, walk = info.walk;
     var spacing = 22, length = walk.slots * spacing;
     var loop = Math.max(width, length) + 60;
     walkers.forEach(function (w) {
@@ -89,7 +129,7 @@
         x = ((t * walk.speed - w.slot * spacing) % loop + loop) % loop - 40;
         frame(w.el, Math.floor(t * walk.fps + w.slot * 1.7) % w.frames);
       }
-      var foot = SKY + g.tile + 13;                     // feet on the path
+      var foot = sky + walkFoot();
       w.el.style.transform = 'translate(' + Math.round(x) * scale + 'px,' + (foot - w.h) * scale + 'px)';
     });
   }
@@ -118,6 +158,7 @@
       el.style.zIndex = 2;
       walkers.push({ el: el, w: c.w, h: c.h, frames: c.frames, slot: c.slot });
     });
+    fitSky();
     layout();
     window.addEventListener('resize', function () { scale = 0; layout(); if (reduce) place(0); });
     if (reduce) return;
