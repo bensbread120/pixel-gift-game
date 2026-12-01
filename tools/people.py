@@ -264,9 +264,23 @@ def erased(state, d):
                      if base[x, y][3] and not st[x, y][3])
 
 
+def hat_brim(hat, d):
+    """The last row of a hat's band round the head: the lowest row where the
+    hat covers at least half the head's width. Not the hat's lowest pixel,
+    since a Santa hat's bobble hangs down to the shoulders (taking that as the
+    brim wiped out long hair above it)."""
+    hp, hd = hat.load(), head(d).load()
+    brim = None
+    for y in range(CHIN[d] + 1):
+        width = [x for x in range(hat.width) if hd[x, y][3]]
+        if width and sum(1 for x in width if hp[x, y][3]) * 2 >= len(width):
+            brim = y
+    return brim if brim is not None else hat.getbbox()[3] - 1
+
+
 def squash_under_hat(hair, hat, d, tuck=False):
     """Hair under a hat: drop the hair that would poke out above its brim, and
-    keep the rest close to the head (within 4 px of the bald head's outline
+    keep the rest close to the head (within 2 px of the bald head's outline
     beside it). Big hair (`tuck`, an afro) goes right under the hat: only what
     lies over the head stays, so it doesn't stick out like wings."""
     hb = hat.getbbox()
@@ -274,7 +288,7 @@ def squash_under_hat(hair, hat, d, tuck=False):
         return hair
     hp, q = hat.load(), hair.copy()
     qq = q.load()
-    brim = hb[3] - 1
+    brim = hat_brim(hat, d)
     for y in range(0, brim):
         for x in range(hair.width):
             if qq[x, y][3] and not hp[x, y][3]:
