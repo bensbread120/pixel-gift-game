@@ -20,8 +20,8 @@ so it can be regenerated at any time, and the game reads it all at startup:
 new sprites and tiles never need the game rebuilt. tools/gift.py calls
 generate() for each gift with its looks, theme, stops and seed. Memory photos
 (memory1.jpg, memory2.jpg, ..., one per stop) are read from art-src/photos/ (kept out of git)
-and pixelated into assets/memories/ in the palette; any missing ones get a
-drawn placeholder.
+and pixelated into assets/memories/ (on the art's grid, in colours of their
+own: see PHOTO_SIZE); any missing ones get a drawn placeholder.
 
 Hand-edited sprites: a PNG in art-src/sprites/ named after a sprite (e.g.
 pet_sit.png) is used instead of the generated one, so regenerating never
@@ -52,7 +52,14 @@ HAND_SPRITES = os.path.join(ROOT, 'art-src', 'sprites')
 TILE = tiles.T    # a tile at art scale
 SCALE = 2         # art pixel -> game pixels: a tile is TILE * SCALE in the game
 ATLAS_COLS = 16
-PHOTO_SCALE = SCALE   # memory cards match the art: one photo pixel is one art pixel
+# Memory cards from photos: PHOTO_SIZE photo pixels, one to an art pixel like
+# the rest of the game, doubled when written out (232x184 game pixels, which is
+# what the game shows), in PHOTO_COLOURS colours picked from each photo.
+# Changed Dec 2: they were snapped to the palette's 17 colours, so faces went
+# flat and a blue photo came out purple. Finer grids (174x138, 232x184) were
+# tried too, but looked too much like the photo itself.
+PHOTO_SIZE = (116, 92)
+PHOTO_COLOURS = 24
 
 # Frames per second for poses that don't use the default (2.5).
 POSE_FPS = {'partner_sit': 1.2, 'hero_sit': 1.2}
@@ -134,8 +141,8 @@ def placeholder_card(index):
 
 def pixelate_photos(assets, photos_dir, crops, count=6):
     """Turn each <photos_dir>/memoryN.* (N up to `count`, one per stop) into a
-    chunky pixel-art memory card, and draw a placeholder for any memory that
-    has no photo."""
+    pixel-art memory card (PHOTO_SIZE, PHOTO_COLOURS), and draw a placeholder
+    for any memory that has no photo."""
     out_dir = os.path.join(assets, 'memories')
     os.makedirs(out_dir, exist_ok=True)
     made = []
@@ -145,7 +152,7 @@ def pixelate_photos(assets, photos_dir, crops, count=6):
     have = {os.path.splitext(os.path.basename(p))[0] for p in photos}
     for i, name in enumerate(names):
         if name not in have:
-            img = placeholder_card(i).resize((116 * PHOTO_SCALE, 92 * PHOTO_SCALE), Image.NEAREST)
+            img = placeholder_card(i).resize((PHOTO_SIZE[0] * SCALE, PHOTO_SIZE[1] * SCALE), Image.NEAREST)
             img.save(os.path.join(out_dir, name + '.png'))
             made.append(name + ' (placeholder)')
     for path in photos:
@@ -155,12 +162,12 @@ def pixelate_photos(assets, photos_dir, crops, count=6):
         if crop:
             W, H = img.size
             img = img.crop((int(crop[0] * W), int(crop[1] * H), int(crop[2] * W), int(crop[3] * H)))
-        # fit inside 116x92 photo pixels (shown at 2x: 232x184 game pixels)
-        img.thumbnail((116, 92), Image.LANCZOS)
-        img = ImageEnhance.Color(img).enhance(1.2)
-        img = ImageEnhance.Contrast(img).enhance(1.08)
-        img = pal.snap(img)   # the photo in the palette's 17 colours, like the rest of the game
-        img = img.resize((img.width * PHOTO_SCALE, img.height * PHOTO_SCALE), Image.NEAREST)
+        img.thumbnail(PHOTO_SIZE, Image.LANCZOS)
+        img = ImageEnhance.Color(img).enhance(1.1)
+        img = ImageEnhance.Contrast(img).enhance(1.05)
+        # flat areas of colour, no dithering, so it still reads as pixel art
+        img = img.quantize(PHOTO_COLOURS, method=Image.Quantize.MEDIANCUT, kmeans=2, dither=Image.Dither.NONE)
+        img = img.convert('RGB').resize((img.width * SCALE, img.height * SCALE), Image.NEAREST)
         img.save(os.path.join(out_dir, name + '.png'))
         made.append(name)
     return made
