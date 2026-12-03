@@ -86,6 +86,8 @@ struct Game
 	// the story
 	size_t beat = 0;
 	float beatTime = 0;
+	float controlsAt = -1;     // Title: when the "how to play" card came up (-1: not showing)
+	bool controlsSeen = false; // shown once; "play again" goes straight in
 	bool mapLoaded = false;    // for Map/Ending beats: the switch has happened
 	float fade = 0;            // 0 = clear, 1 = black
 	std::string sayText;
@@ -269,6 +271,7 @@ void resetStory(Game& g)
 {
 	g.beat = 0;
 	g.fade = 0;
+	g.controlsAt = -1;
 	g.inspectText.clear();
 	startBeat(g);
 }
@@ -423,7 +426,25 @@ void update(Game& g, float dt)
 	{
 		case Op::Title:
 			g.cam = cellPos(g.map.marker(b.b)) + glm::vec2(0, -TILE);
-			if (g.beatTime > 0.3f && (press || g.anyKey)) nextBeat(g);
+			if (g.controlsAt >= 0)
+			{
+				// Space, Enter or a tap: not any key, so trying the arrows doesn't skip it
+				if (g.beatTime - g.controlsAt > 0.3f && press)
+				{
+					g.controlsAt = -1;
+					nextBeat(g);
+				}
+			}
+			else if (g.beatTime > 0.3f && (press || g.anyKey))
+			{
+				// the autopilot skips the card, so recorded clips keep their timings
+				if (g.autoplay || g.controlsSeen) nextBeat(g);
+				else
+				{
+					g.controlsSeen = true;
+					g.controlsAt = g.beatTime;
+				}
+			}
 			break;
 
 		case Op::Map:
@@ -904,6 +925,11 @@ void render(Game& g)
 	{
 		case Op::Title:
 		{
+			if (g.controlsAt >= 0)
+			{
+				ui::controls(f, g.touch.visible, g.time);
+				break;
+			}
 			ui::dim(f, 0.35f);
 			std::string title = story::TITLE;
 			int big = std::max(1, std::min(f.text * 2, static_cast<int>(f.game.w * 0.85f / (title.size() * 8))));
@@ -931,7 +957,8 @@ void render(Game& g)
 			break;
 		}
 		case Op::Say:
-			ui::dialogue(f, g.saySpeaker.c_str(), g.sayText, static_cast<size_t>(g.sayShown), g.time);
+			ui::dialogue(f, g.saySpeaker.c_str(), g.sayText, static_cast<size_t>(g.sayShown), g.time,
+			             b.a == "partner" ? ui::PARTNER_TAG : ui::ACCENT);
 			break;
 		case Op::Memory:
 		{
