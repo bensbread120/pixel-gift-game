@@ -80,21 +80,42 @@ def make_keys(words, force=False):
 # ---------------------------------------------------------------------------
 # opening an order
 # ---------------------------------------------------------------------------
-def decrypt(envelope):
-    """An order as the form sent it -> its payload (dict). The form wraps a
-    random AES-256-GCM key with the shop's RSA key (RSA-OAEP, SHA-256), and
-    encrypts the payload with that key (web/order/crypto.js)."""
-    from cryptography.hazmat.primitives import hashes, serialization
+def _oaep():
+    from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding
+    return padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+
+
+def unseal(envelope):
+    """An envelope -> the bytes in it. Only the private key opens one. A random
+    AES-256-GCM key encrypts the data, and the shop's RSA key wraps that key
+    (RSA-OAEP, SHA-256): what the form does in the browser (web/order/crypto.js)."""
+    from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     if envelope.get('v') != 1:
         raise ValueError(f'unknown envelope version {envelope.get("v")!r}')
     with open(PRIVATE_KEY, 'rb') as f:
         key = serialization.load_pem_private_key(f.read(), password=None)
-    aes = key.decrypt(base64.b64decode(envelope['key']),
-                      padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
-    data = AESGCM(aes).decrypt(base64.b64decode(envelope['iv']), base64.b64decode(envelope['data']), None)
-    return json.loads(data.decode('utf-8'))
+    aes = key.decrypt(base64.b64decode(envelope['key']), _oaep())
+    return AESGCM(aes).decrypt(base64.b64decode(envelope['iv']), base64.b64decode(envelope['data']), None)
+
+
+def seal(data):
+    """bytes -> an envelope like the form's, with the shop's public key, so
+    only the private key opens it (gift.py backup)."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    with open(PUBLIC_KEY, 'rb') as f:
+        public = serialization.load_pem_public_key(f.read())
+    aes, iv = AESGCM.generate_key(bit_length=256), secrets.token_bytes(12)
+    return {'v': 1, 'key': base64.b64encode(public.encrypt(aes, _oaep())).decode('ascii'),
+            'iv': base64.b64encode(iv).decode('ascii'),
+            'data': base64.b64encode(AESGCM(aes).encrypt(iv, data, None)).decode('ascii')}
+
+
+def decrypt(envelope):
+    """An order as the form sent it -> its payload (dict)."""
+    return json.loads(unseal(envelope).decode('utf-8'))
 
 
 # ---------------------------------------------------------------------------

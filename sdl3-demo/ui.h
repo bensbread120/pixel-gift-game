@@ -19,6 +19,7 @@ const SDL_Color INK{ 44, 27, 46, 255 };
 const SDL_Color PAPER{ 255, 244, 224, 255 };
 const SDL_Color BORDER{ 87, 37, 59, 255 };
 const SDL_Color ACCENT{ 227, 66, 98, 255 };
+const SDL_Color PARTNER_TAG{ 69, 124, 214, 255 };   // the partner's name tag, so a change of speaker shows
 const SDL_Color WHITE{ 255, 244, 224, 255 };   // the palette's lightest colour
 
 struct Frame
@@ -133,8 +134,9 @@ inline void nextArrow(const Frame& f, float x, float y, float time)
 
 // Dialogue box along the bottom of the screen. `shown` = characters revealed
 // so far (typewriter effect); returns the total length so the caller knows
-// when it's fully shown.
-inline size_t dialogue(const Frame& f, const char* speaker, const std::string& line, size_t shown, float time)
+// when it's fully shown. `tag` colours the speaker's name tag.
+inline size_t dialogue(const Frame& f, const char* speaker, const std::string& line, size_t shown, float time,
+                       SDL_Color tag = ACCENT)
 {
 	float margin = f.u(8);
 	float padX = f.u(9), padY = f.u(7);
@@ -148,9 +150,9 @@ inline size_t dialogue(const Frame& f, const char* speaker, const std::string& l
 	if (speaker && *speaker)
 	{
 		std::string name(speaker);
-		SDL_FRect tag{ box.x + padX * 0.6f, box.y - f.glyph() - f.u(6), name.size() * f.glyph() + f.u(10), f.glyph() + f.u(6) };
-		panel(f, tag, ACCENT, BORDER);
-		text(f, tag.x + f.u(5), tag.y + f.u(3), name, WHITE);
+		SDL_FRect rc{ box.x + padX * 0.6f, box.y - f.glyph() - f.u(6), name.size() * f.glyph() + f.u(10), f.glyph() + f.u(6) };
+		panel(f, rc, tag, BORDER);
+		text(f, rc.x + f.u(5), rc.y + f.u(3), name, WHITE);
 	}
 
 	size_t total = 0, left = shown;
@@ -166,6 +168,106 @@ inline size_t dialogue(const Frame& f, const char* speaker, const std::string& l
 	return total;
 }
 
+inline void dim(const Frame& f, float alpha)
+{
+	SDL_SetRenderDrawColor(f.r, 44, 27, 46, static_cast<Uint8>(255 * alpha));
+	SDL_FRect all{ 0, 0, 100000, 100000 };
+	SDL_RenderFillRect(f.r, &all);
+}
+
+// A small solid triangle in pixel-art rows, pointing up, right, down or left
+// (0-3), centred on (cx, cy); `size` is its base.
+inline void arrow(const Frame& f, float cx, float cy, float size, int dir, SDL_Color c)
+{
+	color(f.r, c);
+	const int rows = 4;
+	float step = size / 2 / rows;
+	for (int i = 0; i < rows; i++)
+	{
+		float half = step * (i + 1);           // this row's half-width
+		float along = -size / 4 + i * step;    // from the tip towards the base
+		SDL_FRect rc{};
+		switch (dir)
+		{
+			case 0: rc = { cx - half, cy + along, 2 * half, step }; break;
+			case 1: rc = { cx - along - step, cy - half, step, 2 * half }; break;
+			case 2: rc = { cx - half, cy - along - step, 2 * half, step }; break;
+			default: rc = { cx + along, cy - half, step, 2 * half }; break;
+		}
+		SDL_RenderFillRect(f.r, &rc);
+	}
+}
+
+// A key or button: a little raised cap, with `label` centred on it.
+inline void keycap(const Frame& f, SDL_FRect rc, const std::string& label = "")
+{
+	panel(f, rc, PAPER, BORDER);
+	color(f.r, BORDER, 0.35f);
+	SDL_FRect lip{ rc.x, rc.y + rc.h - f.u(3), rc.w, f.u(3) };
+	SDL_RenderFillRect(f.r, &lip);
+	if (!label.empty())
+		textCentered(f, rc.x + rc.w / 2, rc.y + (rc.h - f.u(3) - f.glyph()) / 2, label, INK);
+}
+
+// How to play, shown once between the title and the story: the arrow keys and
+// Space, or on a touch screen the on-screen pad and A button (drawn too).
+inline void controls(const Frame& f, bool touch, float time)
+{
+	dim(f, 0.45f);
+	float k = f.glyph() + f.u(8), gap = f.u(3);   // a key's side, and the gap between keys
+	float s = touch ? k * 0.85f : k;              // the walking keys
+	float walkW = 3 * s + 2 * gap, walkH = touch ? 3 * s + 2 * gap : 2 * s + gap;
+	std::string actLabel = touch ? "A" : "Space";
+	float actW = touch ? k * 1.4f : std::max(walkW, actLabel.size() * f.glyph() + f.u(20));
+	float actH = touch ? k * 1.4f : k;
+	float iconW = std::max(walkW, actW);
+	// each label is two lines: what it does, then which key (short enough for
+	// the widest text, 12 logical pixels a letter)
+	const std::string labels[2][2] = {
+		{ "Walk", touch ? "pad, bottom left" : "arrow keys or WASD" },
+		{ "Talk, look, read on", touch ? "A button, bottom right" : "Space or Enter" } };
+	float labelW = 0;
+	for (const auto& row : labels)
+		for (const std::string& l : row) labelW = std::max(labelW, l.size() * f.glyph());
+	float pad = f.u(12), colGap = f.u(12), rowGap = f.u(10);
+	float rowH[2] = { std::max(walkH, 2 * f.lineH()), std::max(actH, 2 * f.lineH()) };
+	float w = pad * 2 + iconW + colGap + labelW;
+	float h = pad + f.lineH() + rowGap + rowH[0] + rowGap + rowH[1] + pad;
+	SDL_FRect box{ f.game.x + (f.game.w - w) / 2, f.game.y + (f.game.h - h) / 2 - f.u(10), w, h };
+	panel(f, box);
+	textCentered(f, box.x + w / 2, box.y + pad, "How to play", ACCENT);
+
+	float iconX = box.x + pad, labelX = iconX + iconW + colGap;
+	float y = box.y + pad + f.lineH() + rowGap;
+	const SDL_Color faint{ INK.r, INK.g, INK.b, 150 };
+	for (int row = 0; row < 2; row++)
+	{
+		if (row == 0)
+		{
+			// an inverted T of arrow keys, or the pad's plus
+			float x0 = iconX + (iconW - walkW) / 2, y0 = y + (rowH[0] - walkH) / 2;
+			const int keys[4][3] = { { 1, 0, 0 }, { 0, 1, 3 }, { 2, 1, 1 }, { 1, touch ? 2 : 1, 2 } };   // column, row, arrow
+			for (const auto& key : keys)
+			{
+				SDL_FRect rc{ x0 + key[0] * (s + gap), y0 + key[1] * (s + gap), s, s };
+				keycap(f, rc);
+				arrow(f, rc.x + rc.w / 2, rc.y + (rc.h - f.u(3)) / 2, s * 0.6f, key[2], INK);
+			}
+		}
+		else
+		{
+			SDL_FRect rc{ iconX + (iconW - actW) / 2, y + (rowH[1] - actH) / 2, actW, actH };
+			keycap(f, rc, actLabel);
+		}
+		float ly = y + (rowH[row] - f.lineH() - f.glyph()) / 2;
+		text(f, labelX, ly, labels[row][0], INK);
+		text(f, labelX, ly + f.lineH(), labels[row][1], faint);
+		y += rowH[row] + rowGap;
+	}
+	if (static_cast<int>(time * 2) % 2 == 0)
+		textCentered(f, f.game.x + f.game.w / 2, box.y + h + f.u(16), touch ? "Tap to start" : "Press Space to start", WHITE);
+}
+
 // A short line of text in a little box at the top centre (e.g. the time).
 inline void caption(const Frame& f, const std::string& s, float alpha)
 {
@@ -174,13 +276,6 @@ inline void caption(const Frame& f, const std::string& s, float alpha)
 	panel(f, box, SDL_Color{ PAPER.r, PAPER.g, PAPER.b, static_cast<Uint8>(255 * alpha) },
 	      SDL_Color{ BORDER.r, BORDER.g, BORDER.b, static_cast<Uint8>(255 * alpha) });
 	text(f, box.x + f.u(8), box.y + f.u(6), s, SDL_Color{ INK.r, INK.g, INK.b, static_cast<Uint8>(255 * alpha) });
-}
-
-inline void dim(const Frame& f, float alpha)
-{
-	SDL_SetRenderDrawColor(f.r, 44, 27, 46, static_cast<Uint8>(255 * alpha));
-	SDL_FRect all{ 0, 0, 100000, 100000 };
-	SDL_RenderFillRect(f.r, &all);
 }
 
 // A memory: dimmed screen, the pixel-art photo in a frame, title and caption.

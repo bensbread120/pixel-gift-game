@@ -6,6 +6,8 @@
     tools/.venv/Scripts/python tools/gift.py play <id> [--online]  play it in the browser (autopilot with --auto)
     tools/.venv/Scripts/python tools/gift.py publish <id>          put one gift online (no other gift changes)
     tools/.venv/Scripts/python tools/gift.py done <id>             after delivery: keep the cards, delete the photos
+    tools/.venv/Scripts/python tools/gift.py backup [<folder>]     an encrypted copy of every order (no photos)
+    tools/.venv/Scripts/python tools/gift.py restore <file>        orders back from a backup
     tools/.venv/Scripts/python tools/gift.py unpublish <id>        take one gift offline
     tools/.venv/Scripts/python tools/gift.py gifts                 what's online, next to the orders here
     tools/.venv/Scripts/python tools/gift.py deploy                publish the site: landing page, order form, privacy note
@@ -254,6 +256,15 @@ def local_orders():
     return out
 
 
+def photos_missing(oid, order):
+    """A With photos order that isn't done but has no photos here (restored
+    from a backup, which leaves photos out): fetch downloads them again."""
+    folder = os.path.join(ORDERS, oid)
+    photos = os.path.join(folder, 'photos')
+    have = os.path.isdir(photos) and any(f.startswith('memory') for f in os.listdir(photos))
+    return order.get('package') == 'photos' and not have and not os.path.exists(os.path.join(folder, 'done.txt'))
+
+
 def cmd_fetch(args):
     sys.path.insert(0, TOOLS)
     import base64 as b64
@@ -266,7 +277,8 @@ def cmd_fetch(args):
         n, oid = item['order'], known.get(item['order'])
         lock_note = ', locked' if item['locked'] else ''
         old = load_order(oid) if oid else None
-        if old and old.get('submitted_at') == item['at']:
+        same = old and old.get('submitted_at') == item['at']
+        if same and not photos_missing(oid, old):
             print(f'  {oid}: Etsy order {n}, unchanged{lock_note}')
             continue
         payload = order_site.decrypt(order_site.admin(base, 'GET', f'orders/{n}'))
@@ -274,9 +286,12 @@ def cmd_fetch(args):
         if old:
             keep = {k: old[k] for k in ('id', 'created', 'slug', 'password', 'online_until', 'seed', 'crops') if k in old}
             folder = os.path.join(ORDERS, oid)
-            shutil.copy(os.path.join(folder, 'order.json'), os.path.join(folder, 'order.json.bak'))
+            if same:
+                what = 'unchanged, photos downloaded again (they were missing here, e.g. after a restore)'
+            else:
+                shutil.copy(os.path.join(folder, 'order.json'), os.path.join(folder, 'order.json.bak'))
+                what = 'changed by the buyer (the old order.json is order.json.bak)'
             order = {**got, **keep}
-            what = 'changed by the buyer (the old order.json is order.json.bak)'
         else:
             oid = new_id(got.get('hero', {}).get('name', ''))
             order = new_order(got, oid)
@@ -785,6 +800,104 @@ def cmd_done(args):
         f.write(f'{dt.date.today().isoformat()}: photos deleted after delivery (gift.py done)\n')
 
 
+# What rebuilds an order, and all a backup keeps: no photos (the site still has
+# them until `done`, and `fetch` gets them back), and nothing a build makes.
+BACKUP_FILES = ('order.json', 'village.json', 'done.txt')
+BACKUP_NAME = 'pixel-gift-orders.backup'
+BACKUP_PATH = re.compile(r'[\w-]+/(order\.json|village\.json|done\.txt|cards/[\w-]+\.png)')
+
+
+def cmd_backup(args):
+    """Every order's order.json, village.json, done.txt and kept cards, zipped
+    and sealed with the shop's public key, so only order-key.pem opens it, to
+    one file in a folder (remembered after the first time). Each backup
+    replaces the last, so an order deleted here leaves the next backup too."""
+    import io
+    import zipfile
+    sys.path.insert(0, TOOLS)
+    import order_site
+    setting = os.path.join(order_site.KEY_DIR, 'backup-folder.txt')
+    folder = args.folder
+    if not folder and os.path.exists(setting):
+        folder = open(setting, encoding='utf-8').read().strip()
+    if not folder:
+        sys.exit('where to? gift.py backup <folder>, e.g. a OneDrive folder (remembered after this)')
+    folder = os.path.abspath(folder)
+    if not os.path.isdir(folder):
+        sys.exit(f'{folder} does not exist: make it first')
+    if not os.path.exists(order_site.PRIVATE_KEY):
+        sys.exit(f'{order_site.PRIVATE_KEY} is missing, so a backup could not be checked (or opened)')
+    if args.folder:
+        with open(setting, 'w', encoding='utf-8') as f:
+            f.write(folder + '\n')
+
+    buf, ids, count = io.BytesIO(), [], 0
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for oid in sorted(os.listdir(ORDERS)) if os.path.isdir(ORDERS) else []:
+            src = os.path.join(ORDERS, oid)
+            if not os.path.isfile(os.path.join(src, 'order.json')):
+                continue
+            ids.append(oid)
+            for name in BACKUP_FILES:
+                if os.path.isfile(os.path.join(src, name)):
+                    z.write(os.path.join(src, name), f'{oid}/{name}')
+                    count += 1
+            cards = os.path.join(src, 'cards')
+            for name in sorted(os.listdir(cards)) if os.path.isdir(cards) else []:
+                if name.endswith('.png'):
+                    z.write(os.path.join(cards, name), f'{oid}/cards/{name}')
+                    count += 1
+    data = buf.getvalue()
+    envelope = order_site.seal(data)
+    # proof the backed-up key opens it, before it replaces the last good one
+    if order_site.unseal(envelope) != data:
+        sys.exit('the backup did not open again with the private key; the old backup is untouched')
+    path = os.path.join(folder, BACKUP_NAME)
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump({'what': 'pixel-gift orders, sealed with order-key.pem (gift.py restore)',
+                   'made': dt.datetime.now().isoformat(timespec='seconds'), 'orders': len(ids), **envelope}, f)
+    os.replace(path + '.tmp', path)
+    print(f'backed up {len(ids)} orders ({count} files, {len(data) // 1024 + 1} KB zipped) to {path}')
+    print(f'  {", ".join(ids)}')
+    print(f'  only {order_site.PRIVATE_KEY} opens it: gift.py restore "{path}"')
+
+
+def cmd_restore(args):
+    """Puts orders back from a backup. An order already here is left alone
+    (move its folder aside first to restore it)."""
+    import io
+    import zipfile
+    sys.path.insert(0, TOOLS)
+    import order_site
+    with open(args.file, encoding='utf-8') as f:
+        envelope = json.load(f)
+    z = zipfile.ZipFile(io.BytesIO(order_site.unseal(envelope)))
+    names = z.namelist()
+    bad = [n for n in names if not BACKUP_PATH.fullmatch(n)]
+    if bad:
+        sys.exit(f'not a gift.py backup (unexpected {bad[0]!r}); nothing restored')
+    restored, skipped = [], []
+    for oid in sorted({n.split('/')[0] for n in names}):
+        dest = os.path.join(ORDERS, oid)
+        if os.path.exists(dest):
+            skipped.append(oid)
+            continue
+        for n in names:
+            if n.startswith(oid + '/'):
+                out = os.path.join(ORDERS, *n.split('/'))
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                with open(out, 'wb') as f:
+                    f.write(z.read(n))
+        restored.append(oid)
+    print(f'backup made {envelope.get("made", "?")}')
+    print(f'restored {len(restored)}: {", ".join(restored) or "none"}')
+    if skipped:
+        print(f'already here, left alone: {", ".join(skipped)}')
+    if restored:
+        print('next: gift.py fetch (gets back the photos of orders not yet done), then build and play each one; '
+              'gift.py publish --all puts every gift back online')
+
+
 def cmd_alerts(args):
     """A phone alert when an order form comes in, through ntfy (ntfy.sh: free,
     no account; its app is on Android and iOS). The site's function posts to
@@ -947,6 +1060,10 @@ def main():
     s = sub.add_parser('done', help='after delivery: keep the cards, delete the photos here and the order on the site')
     s.add_argument('id')
     s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
+    s = sub.add_parser('backup', help='an encrypted copy of what rebuilds every order (no photos), to a folder')
+    s.add_argument('folder', nargs='?', help='where to keep it, e.g. a OneDrive folder (remembered after the first time)')
+    s = sub.add_parser('restore', help="put orders back from a backup (orders already here are left alone)")
+    s.add_argument('file', help=f'the backup ({BACKUP_NAME})')
     s = sub.add_parser('alerts', help='set up a phone alert for new order forms (--test sends one)')
     s.add_argument('--test', action='store_true', help='ask the site to send a test alert')
     s.add_argument('--url', help='the site (default: the url in tools/deploy.json)')
@@ -964,6 +1081,7 @@ def main():
     args = p.parse_args()
     {'import': cmd_import, 'build': cmd_build, 'play': cmd_play, 'deploy': cmd_deploy,
      'publish': cmd_publish, 'unpublish': cmd_unpublish, 'gifts': cmd_gifts, 'done': cmd_done, 'alerts': cmd_alerts,
+     'backup': cmd_backup, 'restore': cmd_restore,
      'fetch': cmd_fetch, 'lock': cmd_lock, 'keys': cmd_keys}[args.cmd](args)
 
 
