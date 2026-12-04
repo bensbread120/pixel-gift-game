@@ -121,18 +121,25 @@
         var wrongEl = gateEl.querySelector('.wrong');
         var input = document.getElementById('password');
         var button = gateEl.querySelector('button');
+        // The canvas covers the whole page on top of the loader (and stays
+        // there: SDL only hides the loader on some screens), so while the
+        // gate shows, clicks and taps must pass through it to the gate.
+        function showGate(show) {
+          gateEl.hidden = !show;
+          Module.canvas.style.pointerEvents = show ? 'none' : '';
+        }
         function attempt(password, quiet) {
           button.disabled = true;
           statusEl.textContent = 'Unlocking…';
           decrypt(enc, password).then(function (files) {
             try { localStorage.setItem(store, password); } catch (e) {}
-            gateEl.hidden = true;
+            showGate(false);
             resolve(files);
           }, function (err) {
             if (!(err instanceof DOMException)) return reject(err);
             button.disabled = false;
             statusEl.textContent = '';
-            gateEl.hidden = false;
+            showGate(true);
             if (!quiet) { wrongEl.textContent = 'Not quite, try again'; input.select(); }
             input.focus();
           });
@@ -142,7 +149,7 @@
           attempt(input.value, false);
         });
         if (saved) attempt(saved, true);
-        else { statusEl.textContent = ''; gateEl.hidden = false; input.focus(); }
+        else { statusEl.textContent = ''; showGate(true); input.focus(); }
       });
     }
 
